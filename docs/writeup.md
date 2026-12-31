@@ -1,9 +1,16 @@
 # PinForge: protocols are programs
 
+<<<<<<< HEAD
 _Competition writeup. Numbers marked _pending_ are placeholders for
 measured results and will be filled from test/tool output before
 submission (target Jan 17, 2027, ahead of the Jan 18, 2027 AoE deadline).
 Nothing marked pending is claimed._
+=======
+_Competition writeup. Numbers marked \_pending_ are placeholders for
+measured results and will be filled from test/tool output before
+submission (target Jan 17, 2027, ahead of the Jan 18, 2027 AoE deadline).
+Nothing marked pending is claimed.\_
+>>>>>>> 0b60dd99792f247bac443a879d663785287d1fb4
 
 ## 1. Pitch
 
@@ -24,8 +31,13 @@ modulo 128, 32-bit shift register X, 16-bit scratch/counter Y, 3-bit
 pin-base register, shift-direction flag, 5-bit delay counter. Engines
 tick in true parallel on a shared engine clock (60 MHz target, global
 divider host-settable). Shared resources have specified arbitration: a
+<<<<<<< HEAD
 8-entry RX FIFO with engine-tagged entries and round-robin arbitration
 on simultaneous push, an 8-entry TX FIFO, 8 inter-engine IRQ flags, and
+=======
+16-entry RX FIFO with engine-tagged entries and round-robin arbitration
+on simultaneous push, a 16-entry TX FIFO, 8 inter-engine IRQ flags, and
+>>>>>>> 0b60dd99792f247bac443a879d663785287d1fb4
 a pin fabric where each of the 8 protocol pins has a host-set owner
 engine and only the owner's writes take effect. Host interface is an SPI
 slave (mode 0, MSB first, max 10 MHz SCK, synchronized into the core
@@ -95,6 +107,7 @@ Programs in `programs/`, each header stating pins, owners, pin-base,
 divider, rate math, and FIFO contract. Sizes and measured results are
 filled from assembler listings and test output, not estimated here.
 
+<<<<<<< HEAD
 | Protocol | Program | Rates | Size (instr) | Pins |
 |---|---|---|---|---|
 | UART TX | `uart_tx.pf` | 9600 / 115200 / 921600 baud | _pending_ | P0 |
@@ -102,6 +115,15 @@ filled from assembler listings and test output, not estimated here.
 | SPI master | `spi_master.pf` | modes 0-3, 1 / 10 MHz | _pending_ | P2-P5 |
 | I2C master | `i2c_master.pf` | 100 / 400 kHz, ACK/NACK, clock stretch | _pending_ | P6-P7 |
 | JTAG IDCODE | `jtag_idcode.pf` | 1 MHz TCK | _pending_ | _per program header_ |
+=======
+| Protocol    | Program          | Rates                                     | Size (instr) | Pins                 |
+| ----------- | ---------------- | ----------------------------------------- | ------------ | -------------------- |
+| UART TX     | `uart_tx.pf`     | 9600 / 115200 / 921600 baud               | _pending_    | P0                   |
+| UART RX     | `uart_rx.pf`     | 9600 / 115200 / 921600, ±2% offset tested | _pending_    | P1                   |
+| SPI master  | `spi_master.pf`  | modes 0-3, 1 / 10 MHz                     | _pending_    | P2-P5                |
+| I2C master  | `i2c_master.pf`  | 100 / 400 kHz, ACK/NACK, clock stretch    | _pending_    | P6-P7                |
+| JTAG IDCODE | `jtag_idcode.pf` | 1 MHz TCK                                 | _pending_    | _per program header_ |
+>>>>>>> 0b60dd99792f247bac443a879d663785287d1fb4
 
 Concurrency demo: `host/demo_concurrent.py` loads the first four onto
 engines 0-3, sets owners/pin-bases, starts all four, pushes traffic, and
@@ -163,8 +185,12 @@ artifact link.
 ## 8. AI use
 
 Plan, RTL, tests, programs, and docs were AI-generated under Nickolas
+<<<<<<< HEAD
 Franco's direction starting Dec 29, 2026. Nick decided scope, cuts,
 CSWA protection (exam Jan 9, 2027), and submission; AI output was
+=======
+Franco's direction starting Dec 29, 2026. Nickolas decided scope, cuts, and submission; AI output was
+>>>>>>> 0b60dd99792f247bac443a879d663785287d1fb4
 verified by simulation, golden-model randomized tests, gate-level sim,
 and precheck rather than trusted. Full dated disclosure, including bugs
 the tests caught: [ai_use.md](ai_use.md).

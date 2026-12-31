@@ -24,7 +24,10 @@ semantics contract the programs assume.  In short:
   F HALT
 
 Cycle accounting: every instruction costs 1 cycle + its delay field
+<<<<<<< HEAD
 (OUT/IN cost count cycles + delay, 1 bit per cycle)
+=======
+>>>>>>> 0b60dd99792f247bac443a879d663785287d1fb4
 (DECJ: 1 + delay[3:0]).  WAIT/JMP/LDI/HALT cost 1 plus any stall.
 Program memory is 128 words per engine; addresses 0..127.
 
@@ -193,8 +196,11 @@ def instr_cycles(word):
         return 1
     if op == 0x8:
         return 1 + (word & 0xF)
+<<<<<<< HEAD
     if op in (0x3, 0x4):  # OUT/IN: 1 tick per bit shifted, then delay
         return (((word >> 7) & 0x1F) + 1) + (word & 0x1F)
+=======
+>>>>>>> 0b60dd99792f247bac443a879d663785287d1fb4
     return 1 + (word & 0x1F)
 
 

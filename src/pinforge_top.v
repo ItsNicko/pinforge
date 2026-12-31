@@ -27,8 +27,12 @@ module pinforge_top (
     wire [7:0] clk_div;
     wire host_tx_push; wire [31:0] host_tx_data;
     wire host_rx_pop; wire [33:0] rx_pop_data; wire rx_empty;
+<<<<<<< HEAD
     wire [4:0] tx_level, rx_level; // FIFO depth 8, level[4] tied 0
     assign tx_level[4] = 1'b0; assign rx_level[4] = 1'b0;
+=======
+    wire [4:0] tx_level, rx_level;
+>>>>>>> 0b60dd99792f247bac443a879d663785287d1fb4
     wire tx_full, rx_full;
 
     // engine clock divider
@@ -113,6 +117,7 @@ module pinforge_top (
         .owner_engine(owner_engine)
     );
 
+<<<<<<< HEAD
     fifo #(.WIDTH(34), .DEPTH(8), .AW(3)) u_rx_fifo (
         .clk(clk), .rst_n(rst_n), .flush(reset_strobe),
         .push(rx_push_any), .push_data({rx_grant_id, rx_push_data}),
@@ -124,6 +129,19 @@ module pinforge_top (
         .push(host_tx_push), .push_data(host_tx_data),
         .pop(tx_pop_any), .pop_data(tx_fifo_data),
         .empty(tx_empty), .full(tx_full), .level(tx_level[3:0])
+=======
+    fifo #(.WIDTH(34), .DEPTH(16), .AW(4)) u_rx_fifo (
+        .clk(clk), .rst_n(rst_n), .flush(reset_strobe),
+        .push(rx_push_any), .push_data({rx_grant_id, rx_push_data}),
+        .pop(host_rx_pop), .pop_data(rx_pop_data),
+        .empty(rx_empty), .full(rx_full), .level(rx_level)
+    );
+    fifo #(.WIDTH(32), .DEPTH(16), .AW(4)) u_tx_fifo (
+        .clk(clk), .rst_n(rst_n), .flush(reset_strobe),
+        .push(host_tx_push), .push_data(host_tx_data),
+        .pop(tx_pop_any), .pop_data(tx_fifo_data),
+        .empty(tx_empty), .full(tx_full), .level(tx_level)
+>>>>>>> 0b60dd99792f247bac443a879d663785287d1fb4
     );
 
     genvar g;

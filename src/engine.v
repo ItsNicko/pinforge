@@ -1,7 +1,10 @@
 // PinForge pin engine: 16-bit PIO-style ISA, 1 instr/tick + delay.
+<<<<<<< HEAD
 // OUT/IN with count N take N ticks (1 bit/tick, S_SHIFT); count=1 is
 // single-cycle so protocol bit timing is unchanged. Multi-cycle shift
 // removes the per-engine barrel shifters (area, docs/area.md).
+=======
+>>>>>>> 0b60dd99792f247bac443a879d663785287d1fb4
 // See docs/isa.md for encoding. Apache-2.0.
 `default_nettype none
 module engine #(
@@ -42,10 +45,15 @@ module engine #(
     output wire [15:0] dbg_y,
     output wire [7:0]  dbg_pc
 );
+<<<<<<< HEAD
     localparam S_HALTED = 3'd0, S_EXEC = 3'd1, S_DELAY = 3'd2, S_WAIT = 3'd3,
                S_SHIFT = 3'd4;
     reg [2:0] state;
     reg [4:0] shift_left; // bits remaining in S_SHIFT
+=======
+    localparam S_HALTED = 2'd0, S_EXEC = 2'd1, S_DELAY = 2'd2, S_WAIT = 2'd3;
+    reg [1:0] state;
+>>>>>>> 0b60dd99792f247bac443a879d663785287d1fb4
     reg [7:0] pc;
     reg [31:0] x;
     reg [15:0] y;
@@ -68,6 +76,7 @@ module engine #(
     assign rx_data = x;
     assign tx_req = running && (state == S_EXEC) && is_pull && !tx_empty;
 
+<<<<<<< HEAD
     // One-bit shift helpers. OUT/IN count N iterates these N times
     // (first bit in S_EXEC, rest in S_SHIFT), which is bit-identical
     // to the old barrel-shift semantics for every count/direction.
@@ -81,6 +90,31 @@ module engine #(
     wire [15:0] y_shift1 = shiftdir ? {1'b0, y[15:1]} : {y[14:0], 1'b0};
     wire [15:0] y_append1 = shiftdir ? {out_bit, y[15:1]}
                                      : {y[14:0], out_bit};
+=======
+    // shifted X helpers
+    wire [4:0] cnt_m1 = prog_data[11:7];
+    wire [5:0] cnt = {1'b0, cnt_m1} + 6'd1; // 1..32
+    reg [31:0] x_shifted_out;
+    reg out_bit;
+    always @* begin
+        if (!shiftdir) begin
+            out_bit = x[31];
+            x_shifted_out = (cnt >= 32) ? 32'd0 : (x << cnt);
+        end else begin
+            out_bit = x[0];
+            x_shifted_out = (cnt >= 32) ? 32'd0 : (x >> cnt);
+        end
+    end
+    wire in_bit = pin_in[pinbase];
+    // IN pins: 1 bit at pinbase (serial). IN Y: insert 16 bits.
+    // IN zero: shift by count, reuses OUT shifter. (docs/isa.md)
+    wire [31:0] x_shifted_in_pin = shiftdir ? {in_bit, x[31:1]}
+                                            : {x[30:0], in_bit};
+    wire [31:0] x_shifted_in_y = shiftdir ?
+        ((x >> cnt) | ({16'd0, y} << (32 - cnt))) :
+        ((x << cnt) | ({16'd0, y} >> (16 - cnt[4:0])));
+    wire [31:0] x_shifted_in_zero = x_shifted_out;
+>>>>>>> 0b60dd99792f247bac443a879d663785287d1fb4
 
     wire [2:0] jmp_cond = prog_data[11:9];
     reg jmp_take;
@@ -121,7 +155,11 @@ module engine #(
             state <= S_HALTED; pc <= 0; x <= 0; y <= 0; delay_cnt <= 0;
             pinbase <= 0; shiftdir <= 0;
             wait_timeout_f <= 0; pull_empty_f <= 0; push_full_f <= 0;
+<<<<<<< HEAD
             wait_cnt <= 0; shift_left <= 0;
+=======
+            wait_cnt <= 0;
+>>>>>>> 0b60dd99792f247bac443a879d663785287d1fb4
         end else if (start_pulse) begin
             state <= S_EXEC; pc <= 0;
             wait_timeout_f <= 0; pull_empty_f <= 0; push_full_f <= 0;
@@ -147,6 +185,7 @@ module engine #(
                         end else wait_cnt <= wait_cnt + 8'd1;
                     end
                 end
+<<<<<<< HEAD
                 S_SHIFT: begin
                     // prog_data still points at the OUT/IN being run.
                     if (op == 4'h3) begin // OUT, one more bit
@@ -173,6 +212,8 @@ module engine #(
                         shift_left <= shift_left - 5'd1;
                     end
                 end
+=======
+>>>>>>> 0b60dd99792f247bac443a879d663785287d1fb4
                 S_EXEC: begin
                     case (op)
                     4'h0: advance(delay_f); // NOP
@@ -186,12 +227,18 @@ module engine #(
                         pin_oe_clr <= 1;
                         advance(delay_f);
                     end
+<<<<<<< HEAD
                     4'h3: begin // OUT, first bit now, rest in S_SHIFT
                         x <= x_shift1;
+=======
+                    4'h3: begin // OUT
+                        x <= x_shifted_out;
+>>>>>>> 0b60dd99792f247bac443a879d663785287d1fb4
                         if (prog_data[6:5] == 2'd0) begin
                             pin_wr <= 1; pin_index <= pinbase;
                             pin_value <= out_bit; pin_oe_en <= 1;
                         end else if (prog_data[6:5] == 2'd1) begin
+<<<<<<< HEAD
                             y <= y_append1;
                         end
                         if (cnt_m1 != 0) begin
@@ -209,6 +256,24 @@ module engine #(
                         if (cnt_m1 != 0) begin
                             shift_left <= cnt_m1; state <= S_SHIFT;
                         end else advance(delay_f);
+=======
+                            // OUT n,y appends shifted bits into Y
+                            y <= shiftdir ?
+                                ((y >> cnt) | (x[15:0] << (16 - cnt[4:0]))) :
+                                ((y << cnt) | (x[31:16] >> (16 - cnt[4:0])));
+                        end
+                        advance(delay_f);
+                    end
+                    4'h4: begin // IN
+                        if (prog_data[6:5] == 2'd1)
+                            y <= shiftdir ? (y >> cnt) : (y << cnt);
+                        case (prog_data[6:5])
+                            2'd0: x <= x_shifted_in_pin;
+                            2'd1: x <= x_shifted_in_y;
+                            default: x <= x_shifted_in_zero;
+                        endcase
+                        advance(delay_f);
+>>>>>>> 0b60dd99792f247bac443a879d663785287d1fb4
                     end
                     4'h5: begin // MOV
                         if (prog_data[11:9] == 3'd2) begin
