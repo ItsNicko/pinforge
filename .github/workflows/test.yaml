@@ -1,0 +1,57 @@
+name: test
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install Icarus Verilog
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y iverilog
+          iverilog -V | head -1
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install cocotb pytest
+          python -c "import cocotb, pytest; print('cocotb', cocotb.__version__); print('pytest', pytest.__version__)"
+
+      - name: Assembler unit tests
+        run: pytest tools/test_assembler.py -v
+
+      - name: Host library syntax check
+        run: python -m py_compile host/pinforge.py host/demo_concurrent.py host/micropython_demo.py
+
+      - name: RTL simulation tests (cocotb)
+        run: |
+          cd test
+          make
+          # cocotb's make can exit 0 even when a test fails in some
+          # configurations; fail the job if the results file says so.
+          if [ -f results.xml ]; then
+            ! grep -q '<failure' results.xml
+          fi
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: |
+            test/results.xml
+            test/*.vcd
+          if-no-files-found: ignore

@@ -1,0 +1,42 @@
+; uart_rx.pf - UART receiver, 115200 baud 8N1, LSB first.
+; Pins: P1 = RX.  Owner: this engine owns P1.  Pinbase: 1 (host sets it;
+;   IN 1 samples pin[pinbase], JMP pin_high tests pin[pinbase]).
+;   Clock divider 0 (60 MHz engine tick).
+; Rate math: BIT = 521 cycles (see uart_tx.pf, -0.03% baud error).
+;   WAIT exits 2-3 cycles after the falling edge (input synchronizer);
+;   sampling is at bit centers, so that offset is inside the margin.
+; FIFO contract: host PUSHes nothing.  Engine PUSHes one RX word per
+;   received byte: bits [7:0] = byte, bit 8 = framing-error marker
+;   (1 = stop bit was low, 0 = good framing).  PUSH blocks if RX full.
+; IN alignment (LSB mode): X = (X>>1) | (bit<<31), so after 8 samples
+;   the byte sits in X[31:24] with b7 at bit 31.  OUT 24 discard
+;   (X >>= 24) brings it to X[7:0] for the PUSH.
+; Registers: X = shift register, Y = bit counter / marker bit source.
+.engine 1
+.pin rx = 1
+.equ BIT 521
+
+        shiftdir lsb
+wait_start:
+        wait 0, rx, timeout 0   ; stall until start-bit falling edge
+        ldi 7
+        delay_nops 259          ; WAIT exit + LDI(1) + 259 = 260 = BIT/2
+        jmp pin_high, wait_start ; false start: line back high, re-arm
+        delay_nops 520          ; 260 + JMP(1) + 520 = 781 = 1.5*BIT,
+                                ;   now at center of data bit 0
+bit_loop:
+        in 1                    ; sample RX into X[31], X >>= 1 first
+        delay_nops BIT-2        ; IN(1) + 519 + DECJ(1) = 521 per bit
+        decj bit_loop           ; after 8th sample + delay: stop center
+        jmp pin_high, good      ; stop bit high = good framing
+        ; Framing error: shift in a 1 from Y above the byte so it
+        ; lands at bit 8 after the alignment discard.
+        ldi 1
+        in 1, y                 ; X = (X>>1)|(Y[0]<<31): marker at bit 31,
+                                ;   byte now X[30:23]
+        out 23, discard         ; X >>= 23: marker -> bit 8, byte -> [7:0]
+        push block
+        jmp wait_start
+good:   out 24, discard         ; byte X[31:24] -> X[7:0], bit 8 = 0
+        push block
+        jmp wait_start

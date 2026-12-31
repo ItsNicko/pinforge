@@ -1,0 +1,51 @@
+# Tiny Tapeout project information.
+# Pin map and parameters follow the PinForge plan (section 1.7 / 1.1):
+# IHP CMOS5L, 8x4 tiles, 60 MHz clock target, top tt_um_pinforge.
+project:
+  title: "PinForge"
+  author: "Nickolas Franco"
+  discord: ""
+  description: "Four programmable pin engines: UART, SPI, I2C and JTAG are programs loaded over host SPI, run concurrently on 8 protocol pins."
+  language: "Verilog"
+  clock_hz: 60000000
+  tiles: "8x4"
+  top_module: "tt_um_pinforge"
+  source_files:
+    - "tt_um_pinforge.v"
+    - "pinforge_top.v"
+    - "engine.v"
+    - "prog_mem.v"
+    - "pin_fabric.v"
+    - "fifo.v"
+    - "host_spi.v"
+
+pinout:
+  # Inputs (ui_in)
+  ui[0]: "SPI SCK"
+  ui[1]: "SPI MOSI"
+  ui[2]: "SPI CS_n"
+  ui[3]: "Host IRQ ack / spare"
+  ui[4]: "Reserved (tie 0)"
+  ui[5]: "Reserved (tie 0)"
+  ui[6]: "Reserved (tie 0)"
+  ui[7]: "Reserved (tie 0)"
+  # Outputs (uo_out)
+  uo[0]: "SPI MISO"
+  uo[1]: "IRQ (halted or RX nonempty)"
+  uo[2]: "RX FIFO nonempty"
+  uo[3]: "TX FIFO full"
+  uo[4]: "Engine 0 running"
+  uo[5]: "Engine 1 running"
+  uo[6]: "Engine 2 running"
+  uo[7]: "Engine 3 running"
+  # Bidirectional (uio), protocol pins P0-P7, default demo assignment
+  uio[0]: "P0 UART TX (demo)"
+  uio[1]: "P1 UART RX (demo)"
+  uio[2]: "P2 SPI SCK (demo)"
+  uio[3]: "P3 SPI MOSI (demo)"
+  uio[4]: "P4 SPI MISO (demo)"
+  uio[5]: "P5 SPI CS (demo)"
+  uio[6]: "P6 I2C SDA (demo)"
+  uio[7]: "P7 I2C SCL (demo)"
+
+yaml_version: 6

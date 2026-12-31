@@ -1,0 +1,29 @@
+; uart_tx.pf - UART transmitter, 115200 baud 8N1, LSB first, idle high.
+; Pins: P0 = TX.  Owner: this engine owns P0.  Pinbase: 0 (host sets it;
+;   OUT 1 drives pin[pinbase]).  Clock divider 0 (60 MHz engine tick).
+; Rate math: 60,000,000 / 115200 = 520.83 -> BIT = 521 cycles/bit,
+;   actual baud 60,000,000/521 = 115,163 (-0.03% error).
+; FIFO contract: host PUSHes one TX word per byte, byte in bits [7:0]
+;   (upper bits ignored/shifted out after the 8 data bits are sent).
+;   LSB-first OUT consumes X[0] first, so no alignment shift is needed.
+;   Nothing is PUSHed back.  PULL blocks, so TX idles high when starved.
+; Registers: X = shift register, Y = bit counter (7..0 via DECJ).
+; delay_nops preserves Y, which is why it is used inside the bit loop
+;   instead of delay_cycles (that one clobbers Y).
+.engine 0
+.pin tx = 0
+.equ BIT 521
+
+        shiftdir lsb
+        set tx, 1               ; idle high
+loop:   pull block              ; X = byte in [7:0]
+        ldi 7                   ; DECJ runs body Y+1 = 8 times
+        set tx, 0               ; start bit begins
+        delay_nops BIT-1        ; start bit total = 1 + 520 = 521
+bit_loop:
+        out 1                   ; drive TX with X[0], X >>= 1
+        delay_nops BIT-2        ; OUT(1) + 519 + DECJ(1) = 521 per bit
+        decj bit_loop
+        set tx, 1               ; stop bit
+        delay_nops BIT-1        ; stop >= 521 (plus jmp/pull if queued)
+        jmp loop
