@@ -34,11 +34,7 @@ self-contained version for the demo board.
 | 0x06 | STATUS | none | 4 bytes, one per engine (bits below) | Read engine status |
 | 0x07 | PUSH_TX | 4 bytes data | none | Push one word to TX FIFO; if full, word dropped, sticky overflow flag set |
 | 0x08 | POP_RX | none | 5 bytes: engine ID, then 4 data bytes | Pop one RX FIFO entry; if empty, engine ID = 0xFF, data zero |
-<<<<<<< HEAD
 | 0x09 | FIFO_LEVELS | none | 2 bytes: TX level, RX level | Levels 0-8 |
-=======
-| 0x09 | FIFO_LEVELS | none | 2 bytes: TX level, RX level | Levels 0-16 |
->>>>>>> 0b60dd99792f247bac443a879d663785287d1fb4
 | 0x0A | RESET_ENGINES | none | none | Halt all, PC=0, X=Y=0, FIFOs flushed, IRQ flags cleared; program memory preserved |
 | 0x0B | READ_PROG | engine[1B], addr[1B], count[1B] | count x 2B instructions | Program readback for load verification |
 | 0x0C | VERSION | none | 4 bytes: 0x50 0x46 0x01 0x00 ("PF", v1.0) | Identity check |

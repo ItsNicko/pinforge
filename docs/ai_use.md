@@ -31,3 +31,35 @@ vague disclosure reads as hiding.
   subtle RTL bugs that only random testing against an independent model
   catches. Each has a dedicated test layer in
   [verification.md](verification.md).
+
+## Dated log
+
+### 2026-12-29
+
+- Nick reopened the Jane Street Protocol Emulator ASIC entry ("design the
+  chip") after dropping it on Dec 22, 2026 to protect CSWA prep. CSWA
+  Jan 9, 2027 remains protected; ASIC work Jan 5-9 is capped maintenance
+  only.
+- AI generated the full execution plan (architecture, ISA, host
+  protocol, area budget, verification plan, schedule, gates, cut list)
+  under Nick's direction. Key decisions recorded in the plan: 4 engines,
+  128x16 flop program memory per engine (no SRAM macro, schedule-risk
+  reasoning in [architecture.md](architecture.md)), 16-bit ISA with
+  delay field and SHIFTDIR, host SPI slave with 13 commands, pin
+  ownership rule, 60 MHz clock target with 50/40 MHz fallback ladder.
+- AI generated this documentation set (README, architecture, ISA, host
+  protocol, verification, area, AI use, writeup), `info.yaml`, host
+  library and demos, and CI workflows, from the plan. GDS/precheck had
+  not been run at this point and the docs say so; area/verification
+  numbers are marked placeholders, not invented.
+- RTL, tests, assembler, and programs: AI-generated in parallel work
+  streams under the same plan. _Update this entry with what landed and
+  what the first test runs caught._
+
+### _Add dated entries as work happens_
+
+For each entry: what was generated, what Nick decided, what verification
+ran, and any AI bug a test caught (with the failing test named). Entries
+to add at minimum: first ISA test run, first synthesis numbers, first
+PnR/precheck result, random-test campaign result, design freeze
+(Jan 12, 2027), submission (Jan 17, 2027, Nick's explicit go).

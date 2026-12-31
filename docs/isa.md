@@ -40,7 +40,6 @@ property, not something programs should rely on.
 
 ### OUT destinations and IN sources
 
-<<<<<<< HEAD
 `OUT` dest codes (bits [6:5]): `00` pin, `01` Y, `10` unused,
 `11` discard. `OUT` shifts one bit per engine tick, so `OUT n` takes
 n ticks, then delay applies; `OUT 1` is single-cycle. Pin dest drives
@@ -55,18 +54,6 @@ samples/shifts one bit per tick for n ticks, then delay applies.
 Pin source samples pin[pin-base] each tick. Bits shift into X from
 the end opposite the shift direction, so a word assembled bit by
 bit reads correctly in both `SHIFTDIR` modes.
-=======
-`OUT` dest codes (bits [6:5]): `00` pin group, `01` Y, `10` unused,
-`11` discard. Pin-group `OUT 1` drives pin[pin-base]; count > 1 drives
-the pin group in parallel. `OUT` moves all count bits in one cycle, then
-delay applies. It does **not** take count cycles. Serial programs use
-`OUT 1` per bit with delay as the bit period.
-
-`IN` source codes (bits [6:5]): `00` pins, `01` Y, `11` zero. `IN 1`
-samples pin[pin-base]; count > 1 samples the pin group at once (parallel
-capture). Bits shift into X from the end opposite the shift direction,
-so a word assembled bit by bit reads correctly in both `SHIFTDIR` modes.
->>>>>>> 0b60dd99792f247bac443a879d663785287d1fb4
 
 ### MOV register codes
 

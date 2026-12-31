@@ -83,7 +83,6 @@ non-fatal.
   Y-append semantics required by programs (31,979 final).
 - PnR utilization, slack, closed frequency: pending GitHub Actions
   GDS run after Nick pushes. 60 MHz remains target, not a claim.
-<<<<<<< HEAD
 
 ## Dec 31, 2026: GDS placement failure, diagnosis and shrink
 
@@ -115,5 +114,3 @@ tt_um_pinforge`, hierarchy cell count):
   (power-integration risk, see SRAM note above).
 - Tests after shrink: assembler 99/99, cocotb 12/12 (UART, SPI
   modes 0-3, I2C, JTAG, concurrency all pass).
-=======
->>>>>>> 0b60dd99792f247bac443a879d663785287d1fb4

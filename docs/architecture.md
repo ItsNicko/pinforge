@@ -45,19 +45,19 @@ delay field do protocols natively. That is the whole job.
 
 ## Fixed parameters
 
-| Parameter            | Value                                                                                |
-| -------------------- | ------------------------------------------------------------------------------------ |
-| Engines              | 4, truly parallel, same engine tick, no time multiplexing                            |
-| Clock target         | 60 MHz core (16.67 ns). Target, not yet a closed result                              |
-| Instruction width    | 16 bits                                                                              |
-| Program memory       | 128 instructions x 16 bits per engine, flop-based, 512 words total                   |
-| PC                   | 8 bits, wraps modulo 128; jump targets above 127 wrap modulo 128                     |
+| Parameter | Value |
+|---|---|
+| Engines | 4, truly parallel, same engine tick, no time multiplexing |
+| Clock target | 60 MHz core (16.67 ns). Target, not yet a closed result |
+| Instruction width | 16 bits |
+| Program memory | 128 instructions x 16 bits per engine, flop-based, 512 words total |
+| PC | 8 bits, wraps modulo 128; jump targets above 127 wrap modulo 128 |
 | Registers per engine | X (32-bit shift), Y (16-bit scratch/counter), pin-base (3-bit), shift-direction flag |
-| Protocol pins        | 8 bidirectional (P0-P7 on `uio`)                                                     |
-| Host interface       | SPI slave, mode 0, MSB first, max SCK 10 MHz                                         |
-| Reset                | `rst_n` active low, synchronous release                                              |
-| Process / allocation | Tiny Tapeout IHP 130nm CMOS5L, 8x4 tiles                                             |
-| Top module           | `tt_um_pinforge`                                                                     |
+| Protocol pins | 8 bidirectional (P0-P7 on `uio`) |
+| Host interface | SPI slave, mode 0, MSB first, max SCK 10 MHz |
+| Reset | `rst_n` active low, synchronous release |
+| Process / allocation | Tiny Tapeout IHP 130nm CMOS5L, 8x4 tiles |
+| Top module | `tt_um_pinforge` |
 
 ## Engine datapath
 
@@ -168,19 +168,19 @@ required: 4.7 kΩ to 3.3 V at 100 kHz, 2.2 kΩ at 400 kHz.
 
 ## Pin map
 
-| TT pin        | Direction | Function                                          |
-| ------------- | --------- | ------------------------------------------------- |
-| `ui_in[0]`    | in        | SPI SCK                                           |
-| `ui_in[1]`    | in        | SPI MOSI                                          |
-| `ui_in[2]`    | in        | SPI CS_n                                          |
-| `ui_in[3]`    | in        | Host IRQ acknowledge / spare, tie low if unused   |
-| `ui_in[7:4]`  | in        | Reserved, must be 0, ignored                      |
-| `uo_out[0]`   | out       | SPI MISO                                          |
-| `uo_out[1]`   | out       | IRQ: any engine halted or RX FIFO nonempty, level |
-| `uo_out[2]`   | out       | RX FIFO nonempty                                  |
-| `uo_out[3]`   | out       | TX FIFO full                                      |
-| `uo_out[7:4]` | out       | Engine running bits, one per engine               |
-| `uio[7:0]`    | bidir     | Protocol pins P0-P7, `uio_oe` from pin fabric     |
+| TT pin | Direction | Function |
+|---|---|---|
+| `ui_in[0]` | in | SPI SCK |
+| `ui_in[1]` | in | SPI MOSI |
+| `ui_in[2]` | in | SPI CS_n |
+| `ui_in[3]` | in | Host IRQ acknowledge / spare, tie low if unused |
+| `ui_in[7:4]` | in | Reserved, must be 0, ignored |
+| `uo_out[0]` | out | SPI MISO |
+| `uo_out[1]` | out | IRQ: any engine halted or RX FIFO nonempty, level |
+| `uo_out[2]` | out | RX FIFO nonempty |
+| `uo_out[3]` | out | TX FIFO full |
+| `uo_out[7:4]` | out | Engine running bits, one per engine |
+| `uio[7:0]` | bidir | Protocol pins P0-P7, `uio_oe` from pin fabric |
 
 Default demo assignment: P0 UART TX, P1 UART RX, P2 SPI SCK, P3 SPI
 MOSI, P4 SPI MISO, P5 SPI CS, P6 I2C SDA, P7 I2C SCL. The concurrency
@@ -192,16 +192,16 @@ hardware: owners and programs can remap pins freely.
 Verilog-2001 subset accepted by both Icarus Verilog and Yosys; no
 SystemVerilog-only constructs in synthesizable code.
 
-| File                   | Role                                                                    |
-| ---------------------- | ----------------------------------------------------------------------- |
-| `src/tt_um_pinforge.v` | TT top wrapper, pin mapping only, no logic                              |
-| `src/pinforge_top.v`   | Integration: engines, memory, FIFOs, host, pin fabric, FIFO arbitration |
-| `src/engine.v`         | One pin engine, parameterized `PROG_DEPTH`                              |
-| `src/prog_mem.v`       | 4x128x16 flop memory, host write, engine read, readback                 |
-| `src/pin_fabric.v`     | Pin value/OE/owner registers, input synchronizers                       |
-| `src/fifo.v`           | Parameterized synchronous FIFO with level output                        |
-| `src/host_spi.v`       | SPI slave (mode 0) + command decoder                                    |
-| `src/config.json`      | LibreLane config, 16.67 ns clock period target                          |
+| File | Role |
+|---|---|
+| `src/tt_um_pinforge.v` | TT top wrapper, pin mapping only, no logic |
+| `src/pinforge_top.v` | Integration: engines, memory, FIFOs, host, pin fabric, FIFO arbitration |
+| `src/engine.v` | One pin engine, parameterized `PROG_DEPTH` |
+| `src/prog_mem.v` | 4x128x16 flop memory, host write, engine read, readback |
+| `src/pin_fabric.v` | Pin value/OE/owner registers, input synchronizers |
+| `src/fifo.v` | Parameterized synchronous FIFO with level output |
+| `src/host_spi.v` | SPI slave (mode 0) + command decoder |
+| `src/config.json` | LibreLane config, 16.67 ns clock period target |
 
 ## Deliberately not done
 

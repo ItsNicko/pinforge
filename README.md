@@ -58,32 +58,32 @@ Full detail: [docs/architecture.md](docs/architecture.md),
 
 ## Pin map
 
-| TT pin        | Direction | Function                                           |
-| ------------- | --------- | -------------------------------------------------- |
-| `ui_in[0]`    | in        | Host SPI SCK                                       |
-| `ui_in[1]`    | in        | Host SPI MOSI                                      |
-| `ui_in[2]`    | in        | Host SPI CS_n                                      |
-| `ui_in[3]`    | in        | Host IRQ acknowledge / spare (tie low if unused)   |
-| `ui_in[7:4]`  | in        | Reserved, must be 0, ignored                       |
-| `uo_out[0]`   | out       | Host SPI MISO                                      |
-| `uo_out[1]`   | out       | IRQ: any engine halted or RX FIFO nonempty (level) |
-| `uo_out[2]`   | out       | RX FIFO nonempty                                   |
-| `uo_out[3]`   | out       | TX FIFO full                                       |
-| `uo_out[7:4]` | out       | Engine running bits, one per engine (debug)        |
-| `uio[7:0]`    | bidir     | Protocol pins P0-P7                                |
+| TT pin | Direction | Function |
+|---|---|---|
+| `ui_in[0]` | in | Host SPI SCK |
+| `ui_in[1]` | in | Host SPI MOSI |
+| `ui_in[2]` | in | Host SPI CS_n |
+| `ui_in[3]` | in | Host IRQ acknowledge / spare (tie low if unused) |
+| `ui_in[7:4]` | in | Reserved, must be 0, ignored |
+| `uo_out[0]` | out | Host SPI MISO |
+| `uo_out[1]` | out | IRQ: any engine halted or RX FIFO nonempty (level) |
+| `uo_out[2]` | out | RX FIFO nonempty |
+| `uo_out[3]` | out | TX FIFO full |
+| `uo_out[7:4]` | out | Engine running bits, one per engine (debug) |
+| `uio[7:0]` | bidir | Protocol pins P0-P7 |
 
 Default demo assignment (changeable by owner config and programs):
 
 | Pin | Demo function | Owner engine |
-| --- | ------------- | ------------ |
-| P0  | UART TX       | 0            |
-| P1  | UART RX       | 1            |
-| P2  | SPI SCK       | 2            |
-| P3  | SPI MOSI      | 2            |
-| P4  | SPI MISO      | 2            |
-| P5  | SPI CS        | 2            |
-| P6  | I2C SDA       | 3            |
-| P7  | I2C SCL       | 3            |
+|---|---|---|
+| P0 | UART TX | 0 |
+| P1 | UART RX | 1 |
+| P2 | SPI SCK | 2 |
+| P3 | SPI MOSI | 2 |
+| P4 | SPI MISO | 2 |
+| P5 | SPI CS | 2 |
+| P6 | I2C SDA | 3 |
+| P7 | I2C SCL | 3 |
 
 External parts: I2C needs pull-ups on SDA and SCL (open-drain via
 `CLR_OE` release; the chip never drives I2C pins high in the I2C program).
@@ -133,12 +133,12 @@ At a 60 MHz engine tick (divider 0). These are design targets with timing
 math in the program headers; measured test results go in
 [docs/verification.md](docs/verification.md), not here, until they exist.
 
-| Protocol   | Rates                         | Cycles/bit at 60 MHz     |
-| ---------- | ----------------------------- | ------------------------ |
-| UART       | 9600 / 115200 / 921600 baud   | 6250 / 521 / 65          |
-| SPI master | 1 MHz / 10 MHz SCK, modes 0-3 | 60 / 6 per SCK period    |
-| I2C master | 100 kHz / 400 kHz             | 600 / 150 per SCL period |
-| JTAG       | 1 MHz TCK, IDCODE read        | 60                       |
+| Protocol | Rates | Cycles/bit at 60 MHz |
+|---|---|---|
+| UART | 9600 / 115200 / 921600 baud | 6250 / 521 / 65 |
+| SPI master | 1 MHz / 10 MHz SCK, modes 0-3 | 60 / 6 per SCK period |
+| I2C master | 100 kHz / 400 kHz | 600 / 150 per SCL period |
+| JTAG | 1 MHz TCK, IDCODE read | 60 |
 
 JTAG is the flexibility proof: there is no JTAG logic in the hardware.
 It is a program, loaded the same way as the others.
@@ -148,16 +148,16 @@ self-modifying code. See [docs/writeup.md](docs/writeup.md) for why.
 
 ## Results
 
-| Item                             | Result                                                         |
-| -------------------------------- | -------------------------------------------------------------- |
-| Synthesis cell count             | 31,979 generic cells, Yosys 0.33, Dec 29 2026 (not IHP-mapped) |
-| PnR utilization (8x4 tiles)      | _pending GDS run_                                              |
-| Worst slack at 60 MHz            | _pending GDS run_                                              |
-| Closed clock frequency           | _pending; 60 MHz is the target_                                |
-| Precheck (DRC/LVS/pinout)        | _not yet run_                                                  |
-| GDS Action run                   | _not yet run; needs push to GitHub_                            |
-| Protocol test suites             | _see docs/verification.md_                                     |
-| Randomized tests vs golden model | _see docs/verification.md_                                     |
+| Item | Result |
+|---|---|
+| Synthesis cell count | 31,979 generic cells, Yosys 0.33, Dec 29 2026 (not IHP-mapped) |
+| PnR utilization (8x4 tiles) | _pending GDS run_ |
+| Worst slack at 60 MHz | _pending GDS run_ |
+| Closed clock frequency | _pending; 60 MHz is the target_ |
+| Precheck (DRC/LVS/pinout) | _not yet run_ |
+| GDS Action run | _not yet run; needs push to GitHub_ |
+| Protocol test suites | _see docs/verification.md_ |
+| Randomized tests vs golden model | _see docs/verification.md_ |
 
 ## Reproduce
 
