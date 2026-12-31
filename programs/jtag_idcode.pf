@@ -1,0 +1,62 @@
+; jtag_idcode.pf - JTAG TAP walk: read 32-bit IDCODE once, then HALT.
+; Pins (own owner config, not the concurrency-demo map):
+;   P0 = TCK, P1 = TMS, P2 = TDI, P3 = TDO.
+;   Owner: this engine owns P0-P3.  Pinbase: 3 (host sets it; IN 1
+;   samples TDO).  Clock divider 0 (60 MHz engine tick).
+; Rate math: TCK period 60 cycles = 1 MHz (30 high + 30 low).
+;   Each SET with delay 29 costs 30 cycles.
+; TAP walk: Test-Logic-Reset (TMS=1, 5 clocks) -> Run-Test/Idle
+;   (TMS=0, 1) -> Select-DR-Scan (TMS=1, 1) -> Capture-DR (TMS=0, 1)
+;   -> Shift-DR (TMS=0, 31 clocks; TMS=1 on the 32nd) -> Exit1-DR
+;   -> Update-DR (TMS=1, 1) -> Run-Test/Idle (TMS=0, 1) -> HALT.
+;   TDI is held at 1 during Shift-DR (don't care for IDCODE read).
+;   TDO is sampled during TCK low, before the rising edge, which is
+;   when the target presents each IDCODE bit (LSB first).
+; FIFO contract: host PUSHes nothing.  Engine PUSHes one RX word:
+;   the 32-bit IDCODE in bits [31:0], bit 0 = first TDO bit sampled.
+;   LSB-mode IN (X = (X>>1)|(bit<<31)) assembles it in that order.
+;   Host restarts the engine to read again.
+; Registers: X = IDCODE shift register, Y = bit counter.
+.engine 0
+.pin tck = 0
+.pin tms = 1
+.pin tdi = 2
+.pin tdo = 3
+
+        shiftdir lsb
+        set tck, 0
+        set tdi, 1
+        set tms, 1
+        .rept 5                 ; Test-Logic-Reset: 5 clocks, TMS=1
+        set tck, 1 delay 29
+        set tck, 0 delay 29
+        .endr
+        set tms, 0              ; -> Run-Test/Idle
+        set tck, 1 delay 29
+        set tck, 0 delay 29
+        set tms, 1              ; -> Select-DR-Scan
+        set tck, 1 delay 29
+        set tck, 0 delay 29
+        set tms, 0              ; -> Capture-DR (IDCODE loaded)
+        set tck, 1 delay 29
+        set tck, 0 delay 29
+        set tck, 1 delay 29     ; TMS=0 -> Shift-DR; IDCODE LSB is
+        set tck, 0 delay 29     ;   presented on TDO after this clock
+        ; Shift-DR: first IDCODE bit is now on TDO.
+        ldi 30                  ; 31 bits with TMS=0, DECJ body runs 31x
+shift_loop:
+        in 1                    ; sample TDO (pinbase=3) during TCK low
+        set tck, 1 delay 29     ; rising edge: target advances TDO
+        set tck, 0 delay 29
+        decj shift_loop
+        set tms, 1              ; 32nd bit: exit Shift-DR on this clock
+        in 1
+        set tck, 1 delay 29     ; -> Exit1-DR
+        set tck, 0 delay 29
+        push block              ; IDCODE in X[31:0]
+        set tck, 1 delay 29     ; TMS=1 -> Update-DR
+        set tck, 0 delay 29
+        set tms, 0              ; -> Run-Test/Idle
+        set tck, 1 delay 29
+        set tck, 0 delay 29
+        halt

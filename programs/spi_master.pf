@@ -1,0 +1,108 @@
+; spi_master.pf - SPI master, full duplex, 1 MHz SCK, MSB first.
+; Pins: P2 = SCK, P3 = MOSI, P4 = MISO, P5 = CS (active low).
+;   Owner: this engine owns P2-P5.  Pinbase: switched in-program
+;   between 3 (MOSI, for OUT 1) and 4 (MISO, for IN 1) with
+;   LDI + MOV pinbase,y.  Host sets initial pinbase 3.  Divider 0.
+; Modes: assemble one variant per mode, host loads the one it wants:
+;   python3 tools/assembler.py programs/spi_master.pf -D MODE=0 -o spi0.bin
+;   MODE 0: CPOL=0 CPHA=0   MODE 1: CPOL=0 CPHA=1
+;   MODE 2: CPOL=1 CPHA=0   MODE 3: CPOL=1 CPHA=1
+;   (.equ MODE below is the default when no -D is given.)
+; Rate math: SCK period 60 cycles at 60 MHz = 1 MHz, half period 30.
+;   CPHA=0: MOSI set 27 cycles before the active edge, MISO sampled
+;     3 cycles after it.  CPHA=1: MOSI set 4 cycles after the first
+;     edge, MISO sampled just before the second edge.
+; FIFO contract: host PUSHes one TX word per byte, byte in bits [7:0].
+;   Engine PUSHes one RX word per byte, received byte in bits [7:0].
+;   CS asserts for exactly one byte at a time (8 SCK cycles), with
+;   60 cycles CS setup and 30 cycles CS hold.  PULL/PUSH block.
+; How full duplex works with one shift register X:
+;   OUT 1 (MOSI) and IN 1 (MISO) each shift X left by one, so the
+;   TX byte is first spread into every other bit of X[15:0]
+;   (tx7,0,tx6,0,...,tx0,0) by alternating IN 1,y / IN 1,zero from
+;   Y = byte<<8.  Each OUT/IN pair then consumes one TX bit and
+;   inserts one MISO bit, leaving received bits spaced in X[14:0].
+;   The compact sequence discards the spacer bits and appends the
+;   MISO bits into Y with OUT 1,y.  Bits are unrolled (.rept 8)
+;   because pinbase switching needs LDI, which clobbers Y, so no
+;   DECJ counter can survive the transfer loop.
+; Registers: X = spaced TX then spaced RX, Y = TX source / RX byte.
+.engine 2
+.pin sck = 2
+.pin mosi = 3
+.pin miso = 4
+.pin cs = 5
+.equ MODE 0
+.equ CPOL MODE//2
+.equ CPHA MODE%2
+
+        shiftdir msb
+        set cs, 1               ; CS idle high
+.if CPOL
+        set sck, 1              ; SCK idle = CPOL
+.else
+        set sck, 0
+.endif
+loop:   pull block              ; X = TX byte in [7:0]
+        out 24, discard         ; X = byte << 24
+        out 16, y               ; Y = byte << 8, X = 0
+        .rept 8                 ; spread TX bits into X[15:0] even slots
+        in 1, y                 ; X = (X<<1)|TX bit, Y <<= 1
+        in 1, zero              ; X <<= 1 (spacer)
+        .endr
+        out 16, discard         ; spaced TX X[15:0] -> X[31:16]
+        set cs, 0 delay 29      ; assert CS, 30-cycle setup
+        .rept 8
+.if CPHA
+        ; CPHA=1: first edge, then MOSI, sample at second edge.
+.if CPOL
+        set sck, 0              ; active edge (CPOL=1)
+.else
+        set sck, 1              ; active edge (CPOL=0)
+.endif
+        ldi 3
+        mov pinbase, y
+        out 1                   ; MOSI = next TX bit, X <<= 1
+        delay_nops 23
+        ldi 4
+        mov pinbase, y
+        in 1                    ; sample MISO just before second edge
+.if CPOL
+        set sck, 1              ; idle edge
+.else
+        set sck, 0
+.endif
+        delay_nops 29
+.else
+        ; CPHA=0: MOSI first, sample on active edge.
+        ldi 3
+        mov pinbase, y
+        out 1                   ; MOSI = next TX bit, X <<= 1
+        delay_nops 26
+.if CPOL
+        set sck, 0              ; active edge (CPOL=1), sample now
+.else
+        set sck, 1              ; active edge (CPOL=0), sample now
+.endif
+        ldi 4
+        mov pinbase, y
+        in 1                    ; sample MISO
+        delay_nops 25
+.if CPOL
+        set sck, 1              ; idle edge
+.else
+        set sck, 0
+.endif
+.endif
+        .endr
+        nop delay 29            ; CS hold after last SCK edge
+        set cs, 1               ; deassert CS
+        out 16, discard         ; spaced RX X[14:0] -> X[30:16]
+        ldi 0                   ; Y = 0 for append compact
+        .rept 8
+        out 1, discard          ; drop spacer bit
+        out 1, y                ; append MISO bit to Y
+        .endr
+        mov x, y                ; received byte in X[7:0]
+        push block
+        jmp loop

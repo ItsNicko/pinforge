@@ -1,0 +1,178 @@
+; i2c_master.pf - I2C master, ~100 kHz standard mode, open-drain.
+; Pins: P6 = SDA, P7 = SCL, external pull-ups required
+;   (4.7k ohm to 3.3V at 100 kHz).  Owner: this engine owns P6/P7.
+;   Pinbase: 6 (host sets it; JMP pin_high / IN 1 sample SDA).
+;   Clock divider 0 (60 MHz engine tick).  Host must RESET_ENGINES
+;   (clears IRQ flags) before first start; program clears its flags
+;   after every transaction.  Host waits >= 5 us between transactions
+;   (bus-free time is not generated after STOP).
+; Open-drain discipline: SDA/SCL are only ever pulled low with
+;   SET pin,0 or released with CLR_OE.  Never SET 1 (assembler lint
+;   via .i2c_pins below enforces this), never OUT to these pins.
+; Rate math: SCL low ~300 cycles, high ~299 cycles, period ~599
+;   cycles = 100.2 kHz.  tLOW/tHIGH both exceed the standard-mode
+;   minimums (4.7 us / 4.0 us = 282 / 240 cycles).
+; Clock stretch: every SCL release is followed by WAIT 1,scl with
+;   255-cycle timeout (4.25 us).  A slave holding SCL low longer
+;   than that sets the status timeout bit and the transfer aborts
+;   (pins released, status PUSHed).  Lower the clock divider rate
+;   (SET_CLK_DIV) if a slave needs longer stretch.
+; WAIT-as-delay: WAIT with the opposite polarity and a timeout is
+;   used as a timed stall in a few places (pin cannot match, so it
+;   always times out).  Stretch checks are separate WAITs whose
+;   wait_timeout flag is tested immediately.
+; FIFO contract (all words: byte in bits [31:24], flag in bit 23):
+;   TX word 0: byte = (addr7<<1)|rw, flag = rw (1 = read).
+;   Then one TX word per data byte, flag = last (1 on final byte).
+;     Write: byte = data.  Read: byte ignored (dummy), one per byte
+;     to read.  At least one data/dummy word is required.
+;   RX: read bytes first (one word each, byte in bits [7:0]), then
+;     exactly one status word = STATUS register (MOV x,status):
+;     bit14 = rw, bit13 = stretch timeout, bit12 = data NACK seen,
+;     bit11 = address ACK received (IRQ flags in bits [15:8]),
+;     bit2 = wait_timeout, bit0 = running.  Write transfers PUSH
+;     only the status word.
+;   Address NACK: STOP + status, remaining TX words are NOT consumed
+;     (host flushes TX FIFO).  Data NACK: transfer continues to the
+;     last byte, status bit4 records it.
+; Registers/flags: X = byte shift register with a sentinel bit at
+;   X[8] that shifts into X[16] after 8 OUTs, so MOV y,x + DECJ
+;   counts bits without a counter register.  Y = extracted bit /
+;   read bit counter.  IRQ3 = addr ACK, IRQ4 = data NACK,
+;   IRQ5 = addr phase / timeout, IRQ6 = rw, IRQ7 = last byte.
+.engine 3
+.pin sda = 6
+.pin scl = 7
+.i2c_pins 6, 7
+
+        shiftdir msb
+        clr_oe sda              ; bus idle: both released
+        clr_oe scl
+cmd_loop:
+        pull block              ; X = addr byte<<24 | rw<<23
+        ldi 0
+        out 8, y                ; Y = addr byte, X = rw<<31
+        jmp x_zero, rw_done
+        irq set 6               ; rw = 1 (cleared after last transfer)
+rw_done:
+        mov x, y
+        out 8, discard          ; X = addr byte << 8
+        ldi 256
+        in 16, y                ; X = addr byte<<24 | sentinel bit 8
+        irq set 5               ; addr phase (timeout flag slot)
+        irq set 3               ; presume addr ACK, cleared on NACK
+        set sda, 0 delay 31     ; START: SDA falls while SCL high
+        wait 0, scl, timeout 255 ; START hold (timed stall, SCL high)
+        set scl, 0
+send_loop:
+        ldi 0
+        out 1, y                ; Y = next bit, X <<= 1
+        jmp y_zero, send_low
+        clr_oe sda              ; bit 1: release (pull-up makes it 1)
+        jmp send_scl
+send_low:
+        set sda, 0              ; bit 0: pull SDA low
+send_scl:
+        delay_cycles 295        ; SCL low ~300 cycles total
+        clr_oe scl              ; release SCL
+        wait 1, scl, timeout 255 ; clock-stretch check
+        jmp wait_timeout, stretch_err
+        delay_cycles 295        ; SCL high ~299 cycles total
+        set scl, 0
+        mov y, x                ; Y = sentinel bit position
+        decj send_loop          ; jump while sentinel still in Y
+        ; ACK phase: release SDA, pulse SCL, sample SDA mid-high.
+        clr_oe sda
+        delay_cycles 295
+        clr_oe scl
+        wait 1, scl, timeout 255
+        jmp wait_timeout, stretch_err
+        wait 0, scl, timeout 145 ; high hold to sample point (stall)
+        jmp pin_high, ack_nack  ; SDA high = NACK (pinbase = SDA)
+        jmp ack_finish          ; ACK received
+ack_nack:
+        ldi 5
+        jmp irq, ack_addr_nack  ; still in addr phase?
+        irq set 4               ; data NACK
+        jmp ack_finish
+ack_addr_nack:
+        irq clear 3             ; address NACK
+ack_finish:
+        wait 0, scl, timeout 145 ; rest of SCL high (stall)
+        set scl, 0
+        ldi 5
+        jmp irq, after_addr     ; addr phase just finished?
+        ldi 7
+        jmp irq, do_stop        ; last data byte done?
+        ; fall through to pull_next
+pull_next:
+        pull block              ; data byte<<24 | last<<23 (or dummy)
+        ldi 0
+        out 8, y                ; Y = byte, X = last<<31
+        jmp x_zero, last_done
+        irq set 7               ; last byte (cleared after transfer)
+last_done:
+        mov x, y                ; reconstruct before LDI clobbers Y
+        out 8, discard
+        ldi 256
+        in 16, y                ; X = data byte<<24 | sentinel
+        ldi 6
+        jmp irq, read_byte      ; rw = 1: byte was a dummy
+        jmp send_loop
+after_addr:
+        irq clear 5             ; addr phase over, timeout slot armed
+        ldi 3
+        jmp irq, pull_next      ; address ACKed: get first data word
+        jmp do_stop             ; address NACK: STOP, TX left for host
+read_byte:
+        out 32, discard         ; X = 0 (SDA already released)
+        ldi 7
+read_loop:
+        nop delay 31            ; SCL low: 32 + 255 + DECJ ~= 288
+        wait 1, scl, timeout 255 ; low hold (stall, SCL is low)
+        clr_oe scl
+        wait 1, scl, timeout 255 ; clock-stretch check
+        jmp wait_timeout, stretch_err
+        wait 0, scl, timeout 150 ; high hold to sample point
+        in 1                    ; sample SDA into X (MSB first)
+        wait 0, scl, timeout 150 ; rest of SCL high
+        set scl, 0
+        decj read_loop
+        push block              ; received byte in X[7:0]
+        ldi 7
+        jmp irq, read_nack      ; last byte: NACK (SDA stays released)
+        set sda, 0              ; ACK: pull SDA low
+read_nack:
+        nop delay 31
+        wait 1, scl, timeout 255 ; SCL low hold (stall)
+        clr_oe scl
+        wait 1, scl, timeout 255 ; clock-stretch check
+        jmp wait_timeout, stretch_err
+        wait 0, scl, timeout 255 ; ACK/NACK clock high (stall)
+        set scl, 0
+        clr_oe sda
+        ldi 7
+        jmp irq, do_stop
+        jmp pull_next
+stretch_err:
+        irq set 5               ; timeout status bit
+        clr_oe sda              ; release bus, no STOP if SCL held
+        clr_oe scl
+        jmp status
+do_stop:
+        set sda, 0 delay 31     ; SDA low while SCL low
+        wait 1, scl, timeout 255 ; low hold (stall)
+        clr_oe scl
+        wait 1, scl, timeout 255 ; clock-stretch check
+        jmp wait_timeout, stretch_err
+        wait 0, scl, timeout 255 ; STOP setup hold (stall)
+        clr_oe sda              ; STOP: SDA rises while SCL high
+status:
+        mov x, status           ; IRQ flags in bits [15:8], see header
+        push block              ; status word
+        irq clear 3
+        irq clear 4
+        irq clear 5
+        irq clear 6
+        irq clear 7
+        jmp cmd_loop
