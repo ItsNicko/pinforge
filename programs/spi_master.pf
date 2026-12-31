@@ -2,7 +2,8 @@
 ; Pins: P2 = SCK, P3 = MOSI, P4 = MISO, P5 = CS (active low).
 ;   Owner: this engine owns P2-P5.  Pinbase: switched in-program
 ;   between 3 (MOSI, for OUT 1) and 4 (MISO, for IN 1) with
-;   LDI + MOV pinbase,y.  Host sets initial pinbase 3.  Divider 0.
+;   MOV pinbase,imm (immediate source, Y untouched).  Host sets
+;   initial pinbase 3.  Divider 0.  Engine 2 depth is 64 words.
 ; Modes: assemble one variant per mode, host loads the one it wants:
 ;   python3 tools/assembler.py programs/spi_master.pf -D MODE=0 -o spi0.bin
 ;   MODE 0: CPOL=0 CPHA=0   MODE 1: CPOL=0 CPHA=1
@@ -23,9 +24,9 @@
 ;   Y = byte<<8.  Each OUT/IN pair then consumes one TX bit and
 ;   inserts one MISO bit, leaving received bits spaced in X[14:0].
 ;   The compact sequence discards the spacer bits and appends the
-;   MISO bits into Y with OUT 1,y.  Bits are unrolled (.rept 8)
-;   because pinbase switching needs LDI, which clobbers Y, so no
-;   DECJ counter can survive the transfer loop.
+;   MISO bits into Y with OUT 1,y.  The transfer loop is a DECJ loop
+;   on Y (MOV pinbase,imm leaves Y alone); spread/compact stay
+;   unrolled because they shift through Y itself.
 ; Registers: X = spaced TX then spaced RX, Y = TX source / RX byte.
 .engine 2
 .pin sck = 2
@@ -52,7 +53,8 @@ loop:   pull block              ; X = TX byte in [7:0]
         .endr
         out 16, discard         ; spaced TX X[15:0] -> X[31:16]
         set cs, 0 delay 29      ; assert CS, 30-cycle setup
-        .rept 8
+        ldi 7                   ; DECJ loop: 8 bits, Y = count-1
+bit_loop:
 .if CPHA
         ; CPHA=1: first edge, then MOSI, sample at second edge.
 .if CPOL
@@ -60,32 +62,28 @@ loop:   pull block              ; X = TX byte in [7:0]
 .else
         set sck, 1              ; active edge (CPOL=0)
 .endif
-        ldi 3
-        mov pinbase, y
+        mov pinbase, 3
         out 1                   ; MOSI = next TX bit, X <<= 1
-        delay_nops 23
-        ldi 4
-        mov pinbase, y
+        delay_nops 25
+        mov pinbase, 4
         in 1                    ; sample MISO just before second edge
 .if CPOL
         set sck, 1              ; idle edge
 .else
         set sck, 0
 .endif
-        delay_nops 29
+        delay_nops 28
 .else
         ; CPHA=0: MOSI first, sample on active edge.
-        ldi 3
-        mov pinbase, y
+        mov pinbase, 3
         out 1                   ; MOSI = next TX bit, X <<= 1
-        delay_nops 26
+        delay_nops 28
 .if CPOL
         set sck, 0              ; active edge (CPOL=1), sample now
 .else
         set sck, 1              ; active edge (CPOL=0), sample now
 .endif
-        ldi 4
-        mov pinbase, y
+        mov pinbase, 4
         in 1                    ; sample MISO
         delay_nops 25
 .if CPOL
@@ -94,7 +92,7 @@ loop:   pull block              ; X = TX byte in [7:0]
         set sck, 0
 .endif
 .endif
-        .endr
+        decj bit_loop
         nop delay 29            ; CS hold after last SCK edge
         set cs, 1               ; deassert CS
         out 16, discard         ; spaced RX X[14:0] -> X[30:16]

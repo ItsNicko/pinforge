@@ -55,7 +55,12 @@ def one(src, defines=None):
     ("pull", 0xA000),
     ("irq set 0", 0xB100),
     ("irq clear 7", 0xBE00),
-    ("side 2, 1 delay 1", 0xC501),
+    ("side 2, 1 delay 1", 0x1501),  # side aliases SET; opcode C is DELAY
+    ("delay 521", 0xC208),
+    ("delay 1", 0xC000),
+    ("delay 4096", 0xCFFF),
+    ("mov pinbase, 3", 0x5B98),
+    ("irq clear all", 0xB000),
     ("ldi 520", 0xD208),
     ("ldi 4095", 0xDFFF),
     ("ldi 0", 0xD000),
@@ -156,7 +161,7 @@ def test_delay_cycles_exact(n):
 def test_delay_nops_exact(n):
     words = delay_nops_expansion(n)
     assert sum(instr_cycles(w) for w in words) == n
-    assert all(w >> 12 == 0 for w in words)  # NOPs only: preserves X/Y
+    assert all(w >> 12 == 0xC for w in words)  # DELAY words: preserve X/Y
 
 
 def test_listing_reports_delay_cycles():
@@ -167,8 +172,9 @@ def test_listing_reports_delay_cycles():
 
 # ---------------------------------------------------------------- errors
 @pytest.mark.parametrize("src", [
-    "\n".join(["nop"] * 129),          # program over 128
-    "jmp 128",                          # target over 127
+    "\n".join(["nop"] * 113),          # program over max depth 112
+    ".engine 1\n" + "\n".join(["nop"] * 33),  # over engine 1 depth 32
+    "jmp 112",                          # target over max depth-1
     "jmp nowhere",                      # undefined label
     "nop delay 32",                     # delay over 31
     "decj 0 delay 16",                  # DECJ delay over 15
@@ -195,8 +201,9 @@ def test_errors(src):
         assemble(src)
 
 
-def test_exactly_128_ok():
-    assert len(assemble("\n".join(["nop"] * 128))) == 128
+def test_exactly_max_depth_ok():
+    assert len(assemble("\n".join(["nop"] * 112))) == 112
+    assert len(assemble(".engine 3\n" + "\n".join(["nop"] * 112))) == 112
 
 
 # ---------------------------------------------------------------- programs
@@ -207,14 +214,14 @@ PROGRAMS = ["uart_tx.pf", "uart_rx.pf", "spi_master.pf",
 @pytest.mark.parametrize("name", PROGRAMS)
 def test_programs_fit(name):
     words = assemble((REPO / "programs" / name).read_text())
-    assert 0 < len(words) <= 128
+    assert 0 < len(words) <= 112  # per-engine limit enforced in assembler
 
 
 @pytest.mark.parametrize("mode", [0, 1, 2, 3])
 def test_spi_modes_assemble_and_differ(mode):
     src = (REPO / "programs" / "spi_master.pf").read_text()
     words = assemble(src, {"MODE": mode})
-    assert len(words) <= 128
+    assert len(words) <= 64  # engine 2 depth
     if mode:
         assert words != assemble(src, {"MODE": 0})
 

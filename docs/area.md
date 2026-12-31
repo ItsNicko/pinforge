@@ -114,3 +114,39 @@ tt_um_pinforge`, hierarchy cell count):
   (power-integration risk, see SRAM note above).
 - Tests after shrink: assembler 99/99, cocotb 12/12 (UART, SPI
   modes 0-3, I2C, JTAG, concurrency all pass).
+
+## Dec 31, 2026 v3: placement still failed, aggressive shrink
+
+Third GDS run (template config, density 75) still failed
+GlobalPlacement GRT-0010, instance count down 117,874 -> 87,707,
+and GPL-0302 reported target density 0.75 too low for the available
+free area. So the template config helped but raw area is still the
+blocker. v3 changes:
+
+- `PL_TARGET_DENSITY_PCT` 75 -> 90 (not 95: routing congestion
+  headroom), `SYNTH_STRATEGY: "AREA 0"` explicit (LibreLane default).
+- Program memory 4x128 -> asymmetric depths [48, 32, 64, 112]
+  (256 words total, half). Sized to demo programs; assembler
+  enforces per-engine depth via `.engine`.
+- New DELAY imm12 opcode (0xC, was SIDE alias of SET; `side` still
+  assembles, to SET). delay_cycles/delay_nops expand to DELAY words,
+  preserving X/Y. UART TX 60 -> 12 words, UART RX 58 -> 18.
+- MOV immediate source (src 6, `mov pinbase, N`): SPI transfer is
+  now a DECJ loop instead of 8x unrolled, 127 -> 57 words, SCK
+  period still 60 cycles, all 4 modes.
+- `irq clear all` (idx 0 + clear): I2C 115 -> 108 words.
+- FIFO depth 8 -> 4. Host must drain RX / not queue >4 TX words.
+- Program sizes now: uart_tx 12/48, uart_rx 18/32, spi 57/64,
+  i2c 108/112, jtag 41/48. Demo concurrency unchanged.
+
+Generic Yosys synthesis, same method both sides (YoWASP Yosys 0.72,
+`synth -top tt_um_pinforge`, hierarchy count; counts run higher
+than the 0.33 numbers above, compare within this pair only):
+- v2 code remeasured: 31,512 cells (prog_mem 22,834).
+- v3: 20,397 cells (-11,115, -35.3%; prog_mem 11,428, FIFOs
+  1,126 -> 546, engines ~1,400 -> ~1,600 each from the 12-bit
+  delay counter and immediate MOV).
+- Tests after v3: assembler 105/105, cocotb 12/12 (icarus; UART,
+  SPI modes 0-3, I2C write, JTAG, concurrency). Concurrent demo
+  RX level hits 4, i.e. the depth-4 FIFO exactly full; host drain
+  discipline matters now.

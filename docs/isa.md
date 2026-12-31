@@ -12,8 +12,10 @@ bits [11:5] (7 bits). Instructions that need a full 8-bit target or a
 there is made with an explicit `NOP` delay or a `delay_cycles` expansion.
 `DECJ` keeps a reduced 4-bit delay (bits [3:0]) beside its 8-bit target.
 
-Program memory is 128 instructions per engine. Jump targets are 8-bit
-fields and wrap modulo 128; the assembler rejects programs over 128
+Program memory depths are asymmetric: [48, 32, 64, 112] instructions
+for engines 0-3 (256 total, area cut, docs/area.md). Jump targets are
+8-bit fields and wrap modulo engine depth; the assembler rejects
+programs over the depth selected by the `.engine` directive
 instructions and jump targets over 127, so wrap is a hardware safety
 property, not something programs should rely on.
 
@@ -33,7 +35,7 @@ property, not something programs should rely on.
 | 0x9 | `PUSH` | [11] block flag, rest ignored | delay | Push X to RX FIFO (tagged with engine ID), clear X |
 | 0xA | `PULL` | [11] block flag, rest ignored | delay | Pull TX FIFO word into X |
 | 0xB | `IRQ` | [11:9] flag 0-7, [8] set/clear, rest ignored | delay | Set or clear an inter-engine IRQ flag |
-| 0xC | `SIDE` | [11:9] pin, [8] value, rest ignored | delay | Same as `SET`; documented for side-set style clock toggling so programs read clearly |
+| 0xC | `DELAY` | [11:0] cycles-1 | none | Stall imm+1 cycles (1-4096), X/Y preserved. `side` in source is an alias that assembles to `SET` |
 | 0xD | `LDI` | [11:5] immediate high 7 bits | [4:0] immediate low 5 bits | Y = 12-bit immediate, zero-extended. No delay |
 | 0xE | `SHIFTDIR` | [11] direction, rest ignored | delay | X shift direction: 0 = MSB first (left), 1 = LSB first (right) |
 | 0xF | `HALT` | ignored | ignored | Stop engine, set STATUS.halted, PC freezes |
@@ -58,9 +60,10 @@ bit reads correctly in both `SHIFTDIR` modes.
 ### MOV register codes
 
 0 = X, 1 = Y, 2 = PINS (sampled pin group), 3 = PC, 4 = STATUS,
-5 = PINBASE. `MOV PINBASE, Y` takes Y[2:0]; it is what lets one engine
-run full-duplex SPI, switching pin-base between MOSI `OUT` and MISO
-`IN` phases.
+5 = PINBASE, 6 = 3-bit immediate in bits [5:3] (`mov pinbase, N`,
+delay forced 0). `MOV PINBASE, Y` takes Y[2:0]. The immediate form
+lets one engine run full-duplex SPI, switching pin-base between MOSI
+`OUT` and MISO `IN` phases without clobbering the DECJ counter in Y.
 
 ### WAIT
 
@@ -161,7 +164,7 @@ case-insensitive mnemonics. Directives: `.engine N`, `.pin name = index`,
 `ldi 520`, `mov pinbase, y`, `push`, `pull block`, `irq set 0`,
 `shiftdir lsb`, `halt`, `nop delay 31`, `delay_cycles 521`.
 
-Hard assembler errors: program over 128 instructions, jump target over
+Hard assembler errors: program over engine depth, jump target over
 127 or undefined label, delay over 31 on a delay-field instruction
 (over 15 on `DECJ`), pin index over 7, unknown mnemonic, `LDI` over
 4095. Programs declaring `.i2c_pins` are also linted: no `SET 1` may

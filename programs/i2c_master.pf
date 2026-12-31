@@ -170,9 +170,5 @@ do_stop:
 status:
         mov x, status           ; IRQ flags in bits [15:8], see header
         push block              ; status word
-        irq clear 3
-        irq clear 4
-        irq clear 5
-        irq clear 6
-        irq clear 7
+        irq clear all           ; flags 3-7 (and any others)
         jmp cmd_loop

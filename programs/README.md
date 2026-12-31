@@ -1,7 +1,7 @@
 # PinForge programs
 
 Assembler: `tools/assembler.py`. Programs: this directory. Program memory
-is 128 instructions per engine; every program here fits.
+is [48, 32, 64, 112] instructions for engines 0-3; every program here fits its engine.
 
 ```
 python3 tools/assembler.py programs/uart_tx.pf -o uart_tx.bin --hex --listing
@@ -58,21 +58,20 @@ Other semantics:
   MOV to Y truncates to 16 bits; MOV from Y zero-extends.
 - `PUSH block` / `PULL block` stall while RX is full / TX is empty.
   PUSH clears X. Non-blocking PULL on empty leaves X unchanged.
-- `SET`/`SIDE` drive a pin and enable its output. `CLR_OE` releases it.
+- `SET` drives a pin and enables its output (`side` aliases SET).
+  `CLR_OE` releases it. `DELAY n` stalls n cycles (1-4096), X/Y kept.
   Only the pin's owner engine affects it (host sets owners at load time).
-- `delay_cycles N` pseudo-instruction: exactly N cycles (0..100000).
-  N=0 emits nothing, 1..32 is one NOP with delay N-1, larger N is an
-  LDI/DECJ loop (split into chunks above ~65k). It clobbers Y.
-  `delay_nops N`: exactly N cycles of NOP-delay chunks, preserves X
-  and Y, emits ceil(N/32) words. Use it inside bit loops whose
-  counter lives in Y. The listing reports actual cycles for both.
+- `delay_cycles N` / `delay_nops N` pseudo-instructions: exactly N
+  cycles (0..100000), expanding to DELAY imm12 words (one word per
+  4096 cycles), preserving X and Y. The listing reports actual cycles.
 
 Assembler syntax: labels `name:`, `;` comments, case-insensitive
 mnemonics, `.pin name = index`, `.equ NAME expr`, `.engine N`,
-`.i2c_pins 6, 7` (lint: hard error on SET/SIDE 1 to those pins),
+`.i2c_pins 6, 7` (lint: hard error on SET 1 to those pins),
 `.rept N` / `.endr`, `.if expr` / `.else` / `.endif`, `-D NAME=VALUE`
-to override an `.equ`. Hard errors: program over 128 instructions,
-jump target over 127 or undefined, delay over 31 (DECJ over 15),
+to override an `.equ`. Hard errors: program over engine depth
+[48, 32, 64, 112], jump target out of depth or undefined, delay
+field over 31 (DECJ over 15),
 pin over 7, unknown mnemonic, LDI over 4095.
 
 ## Programs

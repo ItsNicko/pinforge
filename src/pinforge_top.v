@@ -27,8 +27,8 @@ module pinforge_top (
     wire [7:0] clk_div;
     wire host_tx_push; wire [31:0] host_tx_data;
     wire host_rx_pop; wire [33:0] rx_pop_data; wire rx_empty;
-    wire [4:0] tx_level, rx_level; // FIFO depth 8, level[4] tied 0
-    assign tx_level[4] = 1'b0; assign rx_level[4] = 1'b0;
+    wire [4:0] tx_level, rx_level; // FIFO depth 4, level[4:3] tied 0
+    assign tx_level[4:3] = 2'b0; assign rx_level[4:3] = 2'b0;
     wire tx_full, rx_full;
 
     // engine clock divider
@@ -87,7 +87,13 @@ module pinforge_top (
             if (rx_push_any) rx_rr <= rx_grant_id + 2'd1;
             if (tx_pop_any) tx_rr <= tx_rr + 2'd1;
             for (e = 0; e < 4; e = e + 1)
-                if (irq_wr[e]) irq_flags[irq_idx[e*3 +: 3]] <= irq_set[e];
+                if (irq_wr[e]) begin
+                    // irq clear 0 clears all flags (assembler: irq clear all)
+                    if (irq_idx[e*3 +: 3] == 3'd0 && !irq_set[e])
+                        irq_flags <= 8'd0;
+                    else
+                        irq_flags[irq_idx[e*3 +: 3]] <= irq_set[e];
+                end
         end
     end
 
@@ -113,23 +119,24 @@ module pinforge_top (
         .owner_engine(owner_engine)
     );
 
-    fifo #(.WIDTH(34), .DEPTH(8), .AW(3)) u_rx_fifo (
+    fifo #(.WIDTH(34), .DEPTH(4), .AW(2)) u_rx_fifo (
         .clk(clk), .rst_n(rst_n), .flush(reset_strobe),
         .push(rx_push_any), .push_data({rx_grant_id, rx_push_data}),
         .pop(host_rx_pop), .pop_data(rx_pop_data),
-        .empty(rx_empty), .full(rx_full), .level(rx_level[3:0])
+        .empty(rx_empty), .full(rx_full), .level(rx_level[2:0])
     );
-    fifo #(.WIDTH(32), .DEPTH(8), .AW(3)) u_tx_fifo (
+    fifo #(.WIDTH(32), .DEPTH(4), .AW(2)) u_tx_fifo (
         .clk(clk), .rst_n(rst_n), .flush(reset_strobe),
         .push(host_tx_push), .push_data(host_tx_data),
         .pop(tx_pop_any), .pop_data(tx_fifo_data),
-        .empty(tx_empty), .full(tx_full), .level(tx_level[3:0])
+        .empty(tx_empty), .full(tx_full), .level(tx_level[2:0])
     );
 
     genvar g;
     generate
         for (g = 0; g < 4; g = g + 1) begin : engines
-            engine #(.ENGINE_ID(g)) u_eng (
+            engine #(.ENGINE_ID(g), .DEPTH(g == 0 ? 48 : g == 1 ? 32 :
+                                      g == 2 ? 64 : 112)) u_eng (
                 .clk(clk), .rst_n(rst_n), .tick_en(tick_en),
                 .start_pulse(start_strobe && start_mask[g]),
                 .stop_pulse(stop_strobe && stop_mask[g]),

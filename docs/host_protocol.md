@@ -26,7 +26,7 @@ self-contained version for the demo board.
 
 | Cmd | Name | Payload after cmd | Response (after payload) | Effect |
 |---|---|---|---|---|
-| 0x01 | LOAD_PROG | engine[1B], addr[1B], then N x 2B instructions | none | Write program memory from addr, auto-increment, wraps modulo 128 |
+| 0x01 | LOAD_PROG | engine[1B], addr[1B], then N x 2B instructions | none | Write program memory from addr, auto-increment, wraps modulo engine depth [48,32,64,112] |
 | 0x02 | SET_PINBASE | engine[1B], base[1B, low 3 bits] | none | Set engine pin-base register |
 | 0x03 | SET_OWNER | pin[1B], engine[1B] | none | Set pin owner field (only owner engine drives the pin) |
 | 0x04 | START | engine mask[1B, low 4 bits] | none | Start masked engines from PC=0, clear halted |
@@ -34,7 +34,7 @@ self-contained version for the demo board.
 | 0x06 | STATUS | none | 4 bytes, one per engine (bits below) | Read engine status |
 | 0x07 | PUSH_TX | 4 bytes data | none | Push one word to TX FIFO; if full, word dropped, sticky overflow flag set |
 | 0x08 | POP_RX | none | 5 bytes: engine ID, then 4 data bytes | Pop one RX FIFO entry; if empty, engine ID = 0xFF, data zero |
-| 0x09 | FIFO_LEVELS | none | 2 bytes: TX level, RX level | Levels 0-8 |
+| 0x09 | FIFO_LEVELS | none | 2 bytes: TX level, RX level | Levels 0-4 (FIFO depth 4) |
 | 0x0A | RESET_ENGINES | none | none | Halt all, PC=0, X=Y=0, FIFOs flushed, IRQ flags cleared; program memory preserved |
 | 0x0B | READ_PROG | engine[1B], addr[1B], count[1B] | count x 2B instructions | Program readback for load verification |
 | 0x0C | VERSION | none | 4 bytes: 0x50 0x46 0x01 0x00 ("PF", v1.0) | Identity check |
@@ -54,7 +54,7 @@ a protocol error (wrong chip, wrong mode, or a bug), not as data.
    RESET_ENGINES (`0x0A`) on an already-running chip.
 2. VERSION (`0x0C`): expect `50 46 01 00`. If not, stop; wiring, mode,
    or chip selection is wrong. Do not debug programs before this passes.
-3. For each engine: LOAD_PROG (`0x01`) the assembled words (<= 128),
+3. For each engine: LOAD_PROG (`0x01`) the assembled words (<= engine depth),
    then READ_PROG (`0x0B`) and compare byte-identical. Readback is
    there to be used; a load that was not verified did not happen.
 4. SET_OWNER (`0x03`) for every protocol pin the demo uses, SET_PINBASE

@@ -29,7 +29,8 @@ submission Jan 17, 2027.
 Each of the four identical engines is a tiny sequencer in the spirit of
 RP2040 PIO, simplified for area and verification:
 
-- 128 x 16-bit flop-based program memory per engine (512 words total).
+- Asymmetric flop program memory: depths [48, 32, 64, 112] words
+  per engine (256 total), sized to the demo programs. See docs/area.md.
   No SRAM macro in v1, deliberately: flop memory cannot be left unpowered
   by a power-grid generator, which is the SRAM failure mode that passes
   simulation and ships dead silicon.
@@ -37,12 +38,12 @@ RP2040 PIO, simplified for area and verification:
   (0-31 extra cycles); delay is how baud rates and bus timing are made.
   Longer delays expand to `LDI`/`DECJ` loops via the assembler's
   `delay_cycles` pseudo-instruction.
-- Per engine: 8-bit PC (wraps modulo 128), 32-bit shift register X,
+- Per engine: 8-bit PC (wraps modulo engine depth), 32-bit shift register X,
   16-bit scratch/counter Y, 3-bit pin-base register, shift-direction flag
   (`SHIFTDIR`: UART is LSB-first, SPI/I2C MSB-first).
-- Shared: 8 IRQ flags for inter-engine synchronization, an 8-entry RX FIFO
+- Shared: 8 IRQ flags for inter-engine synchronization, a 4-entry RX FIFO
   (engines `PUSH`, host reads, entries tagged with engine ID), and a
-  8-entry TX FIFO (host writes, engines `PULL`).
+  4-entry TX FIFO (host writes, engines `PULL`).
 - Pin fabric: 8 bidirectional protocol pins. Each pin has a host-set
   2-bit owner field; only the owner engine's writes affect the pin.
   Non-owner writes are ignored by design, which removes multi-engine
@@ -99,7 +100,7 @@ from host.pinforge import PinForge, SpidevTransport
 
 pf = PinForge(SpidevTransport(bus=0, device=0, speed_hz=1_000_000))
 print(pf.version())              # expect b'PF\x01\x00'
-pf.load_program(0, words)        # words: list of 16-bit ints, <= 128
+pf.load_program(0, words)        # words: 16-bit ints, <= engine depth
 assert pf.read_program(0, 0, len(words)) == words   # readback verify
 pf.set_owner(pin=0, engine=0)
 pf.set_pinbase(engine=0, base=0)

@@ -43,7 +43,7 @@ vague disclosure reads as hiding.
 - AI generated the full execution plan (architecture, ISA, host
   protocol, area budget, verification plan, schedule, gates, cut list)
   under Nick's direction. Key decisions recorded in the plan: 4 engines,
-  128x16 flop program memory per engine (no SRAM macro, schedule-risk
+  asymmetric-depth [48,32,64,112]x16 flop program memory (no SRAM macro, schedule-risk
   reasoning in [architecture.md](architecture.md)), 16-bit ISA with
   delay field and SHIFTDIR, host SPI slave with 13 commands, pin
   ownership rule, 60 MHz clock target with 50/40 MHz fallback ladder.

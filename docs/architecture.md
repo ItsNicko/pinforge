@@ -29,11 +29,11 @@ delay field do protocols natively. That is the whole job.
    | engine0 |     | engine1 |     | engine2 |      | engine3 |
    | PC X Y  |     | PC X Y  |     | PC X Y  |      | PC X Y  |
    +----+----+     +----+----+     +----+----+      +----+----+
-        | 128x16       |               |                |
+        | 48/32/64/112x16       |               |                |
         | prog mem     |               |                |
         +-------+------+-------+-------+--------+-------+
                 v              v                v
-          RX FIFO 8x34    TX FIFO 8x32    IRQ flags [7:0]
+          RX FIFO 4x34    TX FIFO 4x32    IRQ flags [7:0]
           (eng->host)     (host->eng)      (inter-engine sync)
                         |
                   +-----v-----+
@@ -50,8 +50,8 @@ delay field do protocols natively. That is the whole job.
 | Engines | 4, truly parallel, same engine tick, no time multiplexing |
 | Clock target | 60 MHz core (16.67 ns). Target, not yet a closed result |
 | Instruction width | 16 bits |
-| Program memory | 128 instructions x 16 bits per engine, flop-based, 512 words total |
-| PC | 8 bits, wraps modulo 128; jump targets above 127 wrap modulo 128 |
+| Program memory | Depths [48,32,64,112] x 16 bits, flop-based, 256 words total |
+| PC | 8 bits, wraps modulo engine depth |
 | Registers per engine | X (32-bit shift), Y (16-bit scratch/counter), pin-base (3-bit), shift-direction flag |
 | Protocol pins | 8 bidirectional (P0-P7 on `uio`) |
 | Host interface | SPI slave, mode 0, MSB first, max SCK 10 MHz |
@@ -85,7 +85,7 @@ Per engine:
 
 `OUT` with count N moves N bits in one cycle, then delay applies. Serial
 programs use `OUT 1` per bit with delay setting the bit period and
-`SET`/`SIDE` toggling the clock pin between bits, exactly like PIO
+`SET` toggling the clock pin between bits, exactly like PIO
 programs. `IN 1` samples one pin bit; `IN` count > 1 is parallel capture
 of the pin group.
 
@@ -98,8 +98,9 @@ phases. That instruction exists for exactly that demo.
 
 ## Program memory: flops, not SRAM
 
-Decision: flip-flop program memory, 4 x 128 x 16 bits, parameterized as
-`PROG_DEPTH`. No SRAM macro in v1.
+Decision: flip-flop program memory, asymmetric depths
+[48, 32, 64, 112] x 16 bits (256 words total). No SRAM macro in v1.
+Depths were cut from 4x128 after GDS placement failed (docs/area.md).
 
 - 4 x 256 x 16 flop memory is 16,384 storage bits, on the order of half
   the ~32k-cell budget before any logic. Too much with four engines.
@@ -107,23 +108,20 @@ Decision: flip-flop program memory, 4 x 128 x 16 bits, parameterized as
   documented power-grid failure mode: stripes cut around the macro,
   macro left unpowered, LEF-only edits that pass checks and ship dead
   silicon. Manageable, but real schedule risk on a solo build.
-- 4 x 128 x 16 is 8,192 bits, roughly a quarter of budget, and the
-  programs fit: UART TX ~20 instructions, SPI master ~30, I2C master
-  ~60 with ACK handling, all inside 128 with headroom. The assembler
-  enforces length <= 128 and errors loudly above it.
-- Flops cannot be unpowered by a grid generator. If PnR area comes in
-  comfortable, `PROG_DEPTH` 128 -> 256 is a one-parameter stretch,
-  decided before the Jan 12, 2027 design freeze or not at all.
+- 256 x 16 is 4,096 bits. Programs fit their engines: UART TX 12,
+  UART RX 18, SPI 57, I2C 108, JTAG 41. The assembler enforces the
+  per-engine depth from the `.engine` directive.
+- Flops cannot be unpowered by a grid generator.
 
-FIFO storage is also flop-based: RX 8 x 34 bits (2-bit engine tag +
-32-bit data), TX 8 x 32 bits.
+FIFO storage is also flop-based: RX 4 x 34 bits (2-bit engine tag +
+32-bit data), TX 4 x 32 bits.
 
 ## Shared resources and arbitration
 
-- **RX FIFO** (8 entries): engines `PUSH`, host pops. If two engines
+- **RX FIFO** (4 entries): engines `PUSH`, host pops. If two engines
   push in the same cycle, round-robin arbitration picks one; the loser
   stalls one cycle. Entries carry the pushing engine's ID.
-- **TX FIFO** (8 entries): host pushes, engines `PULL`. Single host
+- **TX FIFO** (4 entries): host pushes, engines `PULL`. Single host
   writer, so no write arbitration; pull requests are per-engine.
 - **IRQ flags** (8 bits): any engine sets/clears with `IRQ`; others test
   with `JMP` condition 4 (flag index in Y[2:0]). Plus `WAIT` on pins.
@@ -197,7 +195,7 @@ SystemVerilog-only constructs in synthesizable code.
 | `src/tt_um_pinforge.v` | TT top wrapper, pin mapping only, no logic |
 | `src/pinforge_top.v` | Integration: engines, memory, FIFOs, host, pin fabric, FIFO arbitration |
 | `src/engine.v` | One pin engine, parameterized `PROG_DEPTH` |
-| `src/prog_mem.v` | 4x128x16 flop memory, host write, engine read, readback |
+| `src/prog_mem.v` | 4x48/32/64/112x16 flop memory, host write, engine read, readback |
 | `src/pin_fabric.v` | Pin value/OE/owner registers, input synchronizers |
 | `src/fifo.v` | Parameterized synchronous FIFO with level output |
 | `src/host_spi.v` | SPI slave (mode 0) + command decoder |

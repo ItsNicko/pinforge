@@ -1,11 +1,14 @@
 // PinForge pin engine: 16-bit PIO-style ISA, 1 instr/tick + delay.
+// v3: opcode C is DELAY imm12 (was SIDE alias of SET); MOV src 6 is
+// a 3-bit immediate (mov pinbase, N) so SPI loops need no LDI.
 // OUT/IN with count N take N ticks (1 bit/tick, S_SHIFT); count=1 is
 // single-cycle so protocol bit timing is unchanged. Multi-cycle shift
 // removes the per-engine barrel shifters (area, docs/area.md).
 // See docs/isa.md for encoding. Apache-2.0.
 `default_nettype none
 module engine #(
-    parameter ENGINE_ID = 0
+    parameter ENGINE_ID = 0,
+    parameter DEPTH = 64
 ) (
     input  wire        clk,
     input  wire        rst_n,
@@ -49,11 +52,10 @@ module engine #(
     reg [7:0] pc;
     reg [31:0] x;
     reg [15:0] y;
-    reg [4:0] delay_cnt;
+    reg [11:0] delay_cnt; // shared DELAY/WAIT counter (never both live)
     reg [2:0] pinbase;
     reg shiftdir; // 0 MSB/left, 1 LSB/right
     reg wait_timeout_f, pull_empty_f, push_full_f;
-    reg [7:0] wait_cnt;
 
     assign prog_addr = pc[6:0];
     assign dbg_x = x; assign dbg_y = y; assign dbg_pc = pc;
@@ -102,15 +104,19 @@ module engine #(
                               (prog_data[8:6] == 3'd2) ? {8'd0, pin_in} :
                               (prog_data[8:6] == 3'd3) ? {8'd0, pc} :
                               (prog_data[8:6] == 3'd4) ? {irq_flags, 3'd0, status} :
+                              (prog_data[8:6] == 3'd6) ? {13'd0, prog_data[5:3]} :
                               {13'd0, pinbase};
+    // MOV with immediate source (src=6) carries imm3 in bits [5:3],
+    // overlapping the delay field; its delay is forced to 0.
+    wire [4:0] mov_delay = (prog_data[8:6] == 3'd6) ? 5'd0 : delay_f;
     wire [31:0] mov_src_val32 = (prog_data[8:6] == 3'd0) ? x :
                                 (prog_data[8:6] == 3'd1) ? {16'd0, y} :
                                 {16'd0, mov_src_val};
 
     task advance;
-        input [4:0] d;
+        input [11:0] d;
         begin
-            pc <= pc + 8'd1;
+            pc <= (pc == DEPTH - 1) ? 8'd0 : pc + 8'd1;
             if (d != 0) begin delay_cnt <= d; state <= S_DELAY; end
         end
     endtask
@@ -121,7 +127,7 @@ module engine #(
             state <= S_HALTED; pc <= 0; x <= 0; y <= 0; delay_cnt <= 0;
             pinbase <= 0; shiftdir <= 0;
             wait_timeout_f <= 0; pull_empty_f <= 0; push_full_f <= 0;
-            wait_cnt <= 0; shift_left <= 0;
+            shift_left <= 0;
         end else if (start_pulse) begin
             state <= S_EXEC; pc <= 0;
             wait_timeout_f <= 0; pull_empty_f <= 0; push_full_f <= 0;
@@ -134,17 +140,17 @@ module engine #(
                 S_HALTED: ;
                 S_DELAY: begin
                     if (delay_cnt <= 1) state <= S_EXEC;
-                    delay_cnt <= delay_cnt - 5'd1;
+                    delay_cnt <= delay_cnt - 12'd1;
                 end
                 S_WAIT: begin
                     if (pin_in[prog_data[10:8]] == prog_data[11]) begin
                         wait_timeout_f <= 0;
                         pc <= pc + 8'd1; state <= S_EXEC;
                     end else if (prog_data[7:0] != 0) begin
-                        if (wait_cnt >= prog_data[7:0]) begin
+                        if (delay_cnt >= {4'd0, prog_data[7:0]}) begin
                             wait_timeout_f <= 1;
                             pc <= pc + 8'd1; state <= S_EXEC;
-                        end else wait_cnt <= wait_cnt + 8'd1;
+                        end else delay_cnt <= delay_cnt + 12'd1;
                     end
                 end
                 S_SHIFT: begin
@@ -176,7 +182,7 @@ module engine #(
                 S_EXEC: begin
                     case (op)
                     4'h0: advance(delay_f); // NOP
-                    4'h1, 4'hC: begin // SET / SIDE
+                    4'h1: begin // SET
                         pin_wr <= 1; pin_index <= prog_data[11:9];
                         pin_value <= prog_data[8]; pin_oe_en <= 1;
                         advance(delay_f);
@@ -222,16 +228,16 @@ module engine #(
                             3'd5: pinbase <= mov_src_val[2:0];
                             default: ;
                         endcase
-                        if (prog_data[11:9] != 3'd3) advance(delay_f);
-                        else if (delay_f != 0) begin
-                            delay_cnt <= delay_f; state <= S_DELAY;
+                        if (prog_data[11:9] != 3'd3) advance({7'd0, mov_delay});
+                        else if (mov_delay != 0) begin
+                            delay_cnt <= {7'd0, mov_delay}; state <= S_DELAY;
                         end
                     end
                     4'h6: begin // WAIT
                         if (pin_in[prog_data[10:8]] == prog_data[11]) begin
                             wait_timeout_f <= 0; pc <= pc + 8'd1;
                         end else begin
-                            wait_cnt <= 0; state <= S_WAIT;
+                            delay_cnt <= 0; state <= S_WAIT;
                         end
                     end
                     4'h7: pc <= jmp_take ? prog_data[7:0] : pc + 8'd1; // JMP
@@ -241,7 +247,7 @@ module engine #(
                             pc <= prog_data[11:4];
                         end else pc <= pc + 8'd1;
                         if (prog_data[3:0] != 0) begin
-                            delay_cnt <= {1'b0, prog_data[3:0]};
+                            delay_cnt <= {8'd0, prog_data[3:0]};
                             state <= S_DELAY;
                         end
                     end
@@ -267,6 +273,13 @@ module engine #(
                         irq_wr <= 1; irq_index <= prog_data[11:9];
                         irq_set <= prog_data[8];
                         advance(delay_f);
+                    end
+                    4'hC: begin // DELAY imm12: imm+1 cycles total, X/Y kept
+                        pc <= (pc == DEPTH - 1) ? 8'd0 : pc + 8'd1;
+                        if (prog_data[11:0] != 0) begin
+                            delay_cnt <= prog_data[11:0];
+                            state <= S_DELAY;
+                        end
                     end
                     4'hD: begin // LDI
                         y <= {4'd0, prog_data[11:0]};

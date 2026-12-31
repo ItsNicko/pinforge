@@ -18,7 +18,8 @@ semantics contract the programs assume.  In short:
   9 PUSH    block[11] delay
   A PULL    block[11] delay
   B IRQ     idx[11:9] set[8] delay
-  C SIDE    pin[11:9] val[8] delay   (= SET electrically)
+  C DELAY   imm12[11:0]  imm+1 cycles total, preserves X and Y
+            (side is a syntax alias that assembles to SET)
   D LDI     imm12[11:0] -> Y         (no delay field)
   E SHIFTDIR dir[11] delay           (0 MSB/left, 1 LSB/right)
   F HALT
@@ -26,7 +27,9 @@ semantics contract the programs assume.  In short:
 Cycle accounting: every instruction costs 1 cycle + its delay field
 (OUT/IN cost count cycles + delay, 1 bit per cycle)
 (DECJ: 1 + delay[3:0]).  WAIT/JMP/LDI/HALT cost 1 plus any stall.
-Program memory is 128 words per engine; addresses 0..127.
+Program memory depths per engine: [48, 32, 64, 112] words (256
+total). The .engine directive selects the limit enforced here;
+without it the limit is 112, the largest engine.
 
 Syntax (case-insensitive mnemonics/registers, ';' comments):
   label:  set tx, 1 delay 5
@@ -41,12 +44,10 @@ Directives: .engine N, .pin name = index, .equ NAME expr, .i2c_pins 6, 7
 
 Pseudo-instructions:
   delay_cycles N  exactly N cycles, N in 0..100000.  N=0 emits nothing;
-                  1..32 is one NOP with delay N-1; larger N is an
-                  LDI/DECJ loop (split into chunks if needed).
-                  CLOBBERS Y.  Actual cycles always == N (listing shows it).
-  delay_nops N    exactly N cycles as NOP-delay chunks; preserves X and Y;
-                  emits ceil(N/32) words.  Use inside bit loops whose
-                  counter lives in Y.
+                  otherwise DELAY imm12 words (one word per 4096
+                  cycles).  Preserves X and Y.
+  delay_nops N    same expansion as delay_cycles (both preserve X/Y
+                  since the DELAY opcode); kept for source compat.
   set_pin name, v alias for SET with a .pin name.
 """
 import argparse
@@ -55,8 +56,9 @@ import re
 import struct
 import sys
 
-MAX_PROG = 128
-MAX_ADDR = 127
+PROG_DEPTHS = [48, 32, 64, 112]
+MAX_PROG = max(PROG_DEPTHS)
+MAX_ADDR = MAX_PROG - 1
 
 REGS = {"x": 0, "y": 1, "pins": 2, "pc": 3, "status": 4, "pinbase": 5}
 CONDS = {
@@ -123,72 +125,38 @@ def eval_expr(expr, symbols, where):
 
 
 # ---------------------------------------------------------------- delay_cycles
-def _delay_chunk(n, addr):
-    """Words for exactly n cycles (n>=1) as NOP or one LDI/DECJ loop.
-
-    Returns list of words, or None if one loop cannot hit n exactly.
-    Loop form: LDI k ; DECJ self delay d.  DECJ executes k+1 times
-    (Y=k..1 jump, Y=0 falls through), so cycles = 1 + (k+1)*(1+d).
-    A leading NOP of `a` cycles adjusts the residue so it factors.
-    """
-    if n <= 32:
-        return [0x0000 | (n - 1)]  # NOP delay n-1
-    for a in range(0, 33):
-        rest = n - a - 1  # minus LDI cycle; rest = m*(1+d), m = k+1
-        if rest < 1:
-            continue
-        for f in range(16, 0, -1):  # f = 1+d, d in 0..15
-            if rest % f == 0:
-                m = rest // f
-                if 1 <= m <= 4096:  # k = m-1 must fit LDI imm12
-                    words = []
-                    if a:
-                        words.append(0x0000 | (a - 1))
-                    loop_addr = addr + len(words) + 1
-                    if loop_addr > MAX_ADDR:
-                        return None
-                    words.append(0xD000 | (m - 1))                    # LDI k
-                    words.append(0x8000 | (loop_addr << 4) | (f - 1))  # DECJ self
-                    return words
-    return None
+def _delay_words(n):
+    """DELAY imm12 words for exactly n cycles (n>=1), 4096 max each."""
+    words = []
+    while n > 4096:
+        words.append(0xC000 | 4095)
+        n -= 4096
+    if n:
+        words.append(0xC000 | (n - 1))
+    return words
 
 
 def delay_cycles_expansion(n, addr=0):
-    """Return (words, actual_cycles) for delay_cycles n placed at addr.
-
-    Exact for every n in 0..100000 (actual == n); raises otherwise.
-    Clobbers Y when n > 32.
-    """
+    """Return (words, actual_cycles) for delay_cycles n. Exact, X/Y kept."""
     if not isinstance(n, int) or n < 0 or n > 100000:
         raise AssemblerError(f"delay_cycles {n}: out of range 0..100000")
     if n == 0:
         return [], 0
-    words = _delay_chunk(n, addr)
-    if words is not None:
-        return words, n
-    # Too large for one loop (m would exceed 4096): split in half.
-    half = n // 2
-    w1, c1 = delay_cycles_expansion(half, addr)
-    w2, c2 = delay_cycles_expansion(n - half, addr + len(w1))
-    return w1 + w2, c1 + c2
+    return _delay_words(n), n
 
 
 def delay_nops_expansion(n):
-    """Exactly n cycles of NOP-delay chunks; preserves X and Y."""
+    """Exactly n cycles of DELAY words; preserves X and Y."""
     if not isinstance(n, int) or n < 0 or n > 100000:
         raise AssemblerError(f"delay_nops {n}: out of range 0..100000")
-    words = []
-    while n > 32:
-        words.append(0x0000 | 31)  # NOP delay 31 = 32 cycles
-        n -= 32
-    if n:
-        words.append(0x0000 | (n - 1))
-    return words
+    return _delay_words(n) if n else []
 
 
 def instr_cycles(word):
     """Static cycle cost of one word (excluding WAIT/PUSH/PULL stalls)."""
     op = word >> 12
+    if op == 0xC:  # DELAY imm12
+        return (word & 0xFFF) + 1
     if op in (0x6, 0x7, 0xD, 0xF):
         return 1
     if op == 0x8:
@@ -327,6 +295,7 @@ def assemble_with_listing(text, defines=None):
     lines = _expand_rept(_filter_if(raw, defines), defines)
 
     symbols = dict(defines)      # .equ + .pin + labels (lowercase keys), labels added pass 1
+    prog_limit = MAX_PROG        # narrowed by .engine directive
     labels = {}
     i2c_pins = set()
     items = []
@@ -360,7 +329,10 @@ def assemble_with_listing(text, defines=None):
             directive = parts[0].lower()
             arg = parts[1] if len(parts) > 1 else ""
             if directive == ".engine":
-                eval_expr(arg, symbols, f"line {lineno}")  # informational only
+                eng = eval_expr(arg, symbols, f"line {lineno}")
+                if not 0 <= eng <= 3:
+                    raise err(lineno, f"engine {eng} out of range 0..3")
+                prog_limit = PROG_DEPTHS[eng]
             elif directive == ".pin":
                 m = re.match(r"([A-Za-z_]\w*)\s*=?\s*(.+)$", arg)
                 if not m:
@@ -416,8 +388,9 @@ def assemble_with_listing(text, defines=None):
 
         def target_of(expr, syms):
             t = eval_expr(expr, syms, where)
-            if not 0 <= t <= MAX_ADDR:
-                raise err(lineno, f"jump target {t} out of range 0..{MAX_ADDR}")
+            if not 0 <= t < prog_limit:
+                raise err(lineno,
+                          f"jump target {t} out of range 0..{prog_limit - 1}")
             return t
 
         if mnemonic in ("delay_cycles", "delay_nops"):
@@ -464,7 +437,7 @@ def assemble_with_listing(text, defines=None):
                     raise err(lineno,
                               f"I2C lint: {mnemonic} 1 on open-drain pin {pin} "
                               f"(use clr_oe to release)")
-                op = 0x1 if mnemonic == "set" else 0xC
+                op = 0x1  # side is a syntax alias for SET (opcode C is DELAY)
                 return [(op << 12) | (pin << 9) | (val << 8) | delay()]
             if mnemonic in ("clr_oe", "clroe"):
                 if len(ops) != 1:
@@ -497,9 +470,27 @@ def assemble_with_listing(text, defines=None):
                 if len(ops) != 2:
                     raise err(lineno, "mov dest, src")
                 d, s = ops[0].lower(), ops[1].lower()
-                if d not in REGS or s not in REGS:
+                if d not in REGS:
                     raise err(lineno, f"unknown register in mov {ops}")
+                if s not in REGS:
+                    # mov pinbase, N: immediate source code 6, imm3 in
+                    # bits [5:3]; no delay field (hardware forces 0).
+                    if d != "pinbase":
+                        raise err(lineno, f"unknown register in mov {ops}")
+                    no_delay()
+                    imm = eval_expr(ops[1], syms, where2)
+                    if not 0 <= imm <= 7:
+                        raise err(lineno, f"mov pinbase imm {imm} out of range 0..7")
+                    return [0x5000 | (REGS[d] << 9) | (6 << 6) | (imm << 3)]
                 return [0x5000 | (REGS[d] << 9) | (REGS[s] << 6) | delay()]
+            if mnemonic == "delay":
+                no_delay()
+                if len(ops) != 1:
+                    raise err(lineno, "delay cycles")
+                n = eval_expr(ops[0], syms, where2)
+                if not 1 <= n <= 4096:
+                    raise err(lineno, f"delay {n} out of range 1..4096")
+                return [0xC000 | (n - 1)]
             if mnemonic == "wait":
                 no_delay()
                 timeout = 0
@@ -565,6 +556,10 @@ def assemble_with_listing(text, defines=None):
                     action, idx_expr = ops[1].lower(), ops[0]
                 else:
                     raise err(lineno, "irq set|clear index")
+                if idx_expr.strip().lower() == "all":
+                    if action != "clear":
+                        raise err(lineno, "only irq clear all is supported")
+                    return [0xB000 | delay()]  # idx 0 + clear = clear all
                 idx = eval_expr(idx_expr, syms, where2)
                 if not 0 <= idx <= 7:
                     raise err(lineno, f"irq index {idx} out of range 0..7")
@@ -600,9 +595,10 @@ def assemble_with_listing(text, defines=None):
         items.append(make(1, encode))
         addr += 1
 
-    if addr > MAX_PROG:
+    if addr > prog_limit:
         raise AssemblerError(
-            f"program is {addr} instructions, limit is {MAX_PROG} per engine")
+            f"program is {addr} instructions, limit is {prog_limit} "
+            f"for this engine (depths {PROG_DEPTHS})")
 
     words = []
     listing_lines = [
@@ -624,7 +620,7 @@ def assemble_with_listing(text, defines=None):
             listing_lines.append(
                 f"{item.addr + k:3d}  0x{word:04X}  {instr_cycles(word):3d}  {src}{extra}")
             words.append(word)
-    listing_lines.append(f"; total {len(words)} instruction(s), limit {MAX_PROG}")
+    listing_lines.append(f"; total {len(words)} instruction(s), limit {prog_limit}")
     return words, "\n".join(listing_lines) + "\n"
 
 

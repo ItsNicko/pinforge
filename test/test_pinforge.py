@@ -141,9 +141,9 @@ async def test_host_version_unknown_readback(dut):
     assert rx[1:5] == [0x50, 0x46, 0x01, 0x00], rx
     rx = await cmd(dut, [0x77], resp=1)
     assert rx[1] == 0xEE, rx
-    words = [(i * 2654435761) & 0xFFFF for i in range(128)]
-    await load_prog(dut, 2, words)
-    back = await read_prog(dut, 2, 0, 128)
+    words = [(i * 2654435761) & 0xFFFF for i in range(112)]
+    await load_prog(dut, 3, words)
+    back = await read_prog(dut, 3, 0, 112)
     assert back == words, (back[:8], words[:8])
     st = await status(dut)
     assert all(s & 0b10 for s in st), st  # halted after reset
@@ -151,7 +151,7 @@ async def test_host_version_unknown_readback(dut):
     assert (txl, rxl) == (0, 0)
     eng, data = await pop_rx(dut)
     assert eng == 0xFF
-    dut._log.info("host: version, unknown=0xEE, 128-word readback identical")
+    dut._log.info("host: version, unknown=0xEE, 112-word readback identical")
 
 @cocotb.test()
 async def test_isa_basic(dut):

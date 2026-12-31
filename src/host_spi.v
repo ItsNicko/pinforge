@@ -58,10 +58,8 @@ module host_spi (
     reg [7:0] rx_shift, tx_shift, cmd;
     reg [2:0] bit_cnt;
     reg [8:0] byte_idx;      // bytes completed in transaction
-    reg [7:0] arg0, arg1;
     reg [31:0] word_buf;
     reg [6:0] load_addr;
-    reg [7:0] rb_count;
     reg [33:0] rx_latch;
     reg rx_latch_empty;
     reg overflow_f;
@@ -142,8 +140,7 @@ module host_spi (
                         8'h0B: begin // READ_PROG eng, addr, count
                             if (byte_idx == 1) rb_engine <= rx_byte[1:0];
                             else if (byte_idx == 2) rb_addr <= rx_byte[6:0];
-                            else if (byte_idx == 3) rb_count <= rx_byte;
-                            else if (byte_idx[0] == 1'b0 && byte_idx >= 4) begin
+                                else if (byte_idx[0] == 1'b0 && byte_idx >= 4) begin
                                 // finished a word's low byte; advance
                                 rb_addr <= rb_addr + 7'd1;
                             end
@@ -151,8 +148,6 @@ module host_spi (
                         8'h0D: if (byte_idx == 1) clk_div <= rx_byte;
                         default: ;
                         endcase
-                        if (byte_idx == 1) arg0 <= rx_byte;
-                        if (byte_idx == 2) arg1 <= rx_byte;
                     end
                 end
             end

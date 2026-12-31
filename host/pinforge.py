@@ -59,8 +59,9 @@ UNKNOWN_CMD_RESPONSE = 0xEE
 
 NUM_ENGINES = 4
 NUM_PINS = 8
-PROG_DEPTH = 128
-FIFO_DEPTH = 8
+PROG_DEPTHS = [48, 32, 64, 112]  # words per engine, 256 total
+PROG_DEPTH = max(PROG_DEPTHS)
+FIFO_DEPTH = 4
 
 # STATUS byte bits
 STATUS_RUNNING = 0x01
@@ -117,7 +118,8 @@ class SpidevTransport:
 class MockTransport:
     """Pure-Python model of the PinForge host command interface.
 
-    Implements program memory (4x128, wrap modulo 128), owners,
+    Implements program memory (depths [48,32,64,112], wrap modulo
+    depth), owners,
     pin-bases, clock divider, TX/RX FIFOs, status bytes, version, and
     the 0xEE unknown-command response, at the byte level, so host code
     and demos run unchanged without hardware.
@@ -128,7 +130,7 @@ class MockTransport:
     """
 
     def __init__(self):
-        self.prog_mem = [[0] * PROG_DEPTH for _ in range(NUM_ENGINES)]
+        self.prog_mem = [[0] * PROG_DEPTHS[e] for e in range(NUM_ENGINES)]
         self.owners = [0] * NUM_PINS
         self.pinbases = [0] * NUM_ENGINES
         self.clk_div = 0
@@ -163,11 +165,12 @@ class MockTransport:
                     rx[start + i] = b
 
         if cmd == CMD_LOAD_PROG:
-            engine, addr = payload[0] & 0x03, payload[1] % PROG_DEPTH
+            engine = payload[0] & 0x03
+            addr = payload[1] % PROG_DEPTHS[engine]
             body = payload[2:]
             for i in range(0, len(body) - 1, 2):
                 word = (body[i] << 8) | body[i + 1]
-                self.prog_mem[engine][(addr + i // 2) % PROG_DEPTH] = word
+                self.prog_mem[engine][(addr + i // 2) % PROG_DEPTHS[engine]] = word
         elif cmd == CMD_SET_PINBASE:
             self.pinbases[payload[0] & 0x03] = payload[1] & 0x07
         elif cmd == CMD_SET_OWNER:
@@ -206,7 +209,7 @@ class MockTransport:
             engine, addr, count = payload[0] & 0x03, payload[1], payload[2]
             out = bytearray()
             for i in range(count):
-                word = self.prog_mem[engine][(addr + i) % PROG_DEPTH]
+                word = self.prog_mem[engine][(addr + i) % PROG_DEPTHS[engine]]
                 out += word.to_bytes(2, "big")
             respond(bytes(out))
         elif cmd == CMD_VERSION:
@@ -262,19 +265,21 @@ class PinForge:
     def load_program(self, engine, words, addr=0):
         """Load 16-bit instruction words into an engine's program memory.
 
-        Wraps modulo 128 in hardware; this driver refuses programs that
-        would wrap, because a wrapped load is almost always a bug.
+        Wraps modulo the engine depth in hardware; this driver refuses
+        programs that would wrap, because a wrapped load is a bug.
         """
         _check_engine(engine)
+        depth = PROG_DEPTHS[engine]
         words = list(words)
-        if len(words) > PROG_DEPTH:
+        if len(words) > depth:
             raise ValueError(
-                "program is %d words, max is %d" % (len(words), PROG_DEPTH)
+                "program is %d words, max is %d for engine %d"
+                % (len(words), depth, engine)
             )
-        if not 0 <= addr < PROG_DEPTH or addr + len(words) > PROG_DEPTH:
+        if not 0 <= addr < depth or addr + len(words) > depth:
             raise ValueError(
                 "load of %d words at addr %d would wrap past %d"
-                % (len(words), addr, PROG_DEPTH)
+                % (len(words), addr, depth)
             )
         payload = bytearray([engine, addr])
         for w in words:
@@ -284,11 +289,16 @@ class PinForge:
         self._cmd(CMD_LOAD_PROG, payload)
 
     # 0x0B READ_PROG ---------------------------------------------------
-    def read_program(self, engine, addr=0, count=PROG_DEPTH):
-        """Read back count instruction words starting at addr."""
+    def read_program(self, engine, addr=0, count=None):
+        """Read back count instruction words starting at addr.
+
+        Default count is the engine's full program depth."""
         _check_engine(engine)
-        if not 0 <= addr < PROG_DEPTH:
-            raise ValueError("addr must be 0..127, got %r" % (addr,))
+        if count is None:
+            count = PROG_DEPTHS[engine]
+        if not 0 <= addr < PROG_DEPTHS[engine]:
+            raise ValueError(
+                "addr must be 0..%d, got %r" % (PROG_DEPTHS[engine] - 1, addr))
         if not 1 <= count <= 255:
             raise ValueError("count must be 1..255, got %r" % (count,))
         resp = self._cmd(

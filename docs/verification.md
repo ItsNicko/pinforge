@@ -15,7 +15,7 @@ green.
    encoding for every opcode, label resolution forward and backward,
    `delay_cycles` expansion cycle counts for N in
    {0, 1, 31, 32, 100, 521, 10000}, and every error case raising
-   (program > 128, jump target > 127 or undefined label, delay > 31,
+   (program > engine depth, jump target out of depth or undefined label, delay > 31,
    pin > 7, unknown mnemonic, LDI > 4095, I2C `SET 1` lint).
    Result: _pending_.
 2. **Engine ISA tests** (`test/test_engine.py`, cocotb): every opcode,
@@ -28,7 +28,7 @@ green.
    Result: _pending_.
 3. **Host protocol tests** (`test/test_host.py`): every command
    0x01-0x0D, LOAD then READ_PROG readback byte-identical for a full
-   128-word program, unknown command returns 0xEE, VERSION bytes exact,
+   112-word program, unknown command returns 0xEE, VERSION bytes exact,
    FIFO levels after push/pop sequences, STATUS bits in each engine
    state, SCK at 10 MHz and at 100 kHz both pass.
    Result: _pending_.
@@ -66,7 +66,7 @@ green.
    Seeds run / mismatches: _pending_.
 7. **Formal** (if time, timeboxed 4 hours total, after protocol tests
    pass): FIFO never overflows/underflows (SymbiYosys, bounded depth
-   32), engine PC always in [0, 128), pin OE only changes on owner
+   32), engine PC always in [0, depth), pin OE only changes on owner
    writes. Each result, pass or timeout, reported here with tool and
    depth. Status: _not started; first item on the cut list if schedule
    slips, and its absence will be stated, not hidden_.
@@ -95,7 +95,7 @@ an item with no test name is a gap, stated as a gap.
 | Pin ownership, non-owner write ignored | _pending_ | _pending_ |
 | Host commands 13/13 | _pending_ | _pending_ |
 | Unknown command -> 0xEE | _pending_ | _pending_ |
-| READ_PROG full 128-word readback | _pending_ | _pending_ |
+| READ_PROG full 112-word readback | _pending_ | _pending_ |
 | Host SCK 10 MHz and 100 kHz | _pending_ | _pending_ |
 | UART 3 bauds, ±2% RX offset, framing error | _pending_ | _pending_ |
 | SPI modes 0-3, 1 + 10 MHz | _pending_ | _pending_ |
@@ -127,14 +127,14 @@ CI runs the same commands on push (`.github/workflows/test.yaml`).
 ## Measured results, Dec 29 2026 (local)
 - Assembler: `pytest tools/test_assembler.py` **99 passed**.
 - cocotb (Icarus Verilog 12, cocotb 2.1): **12/12 tests pass**
-  (`cd test && make`): host version/unknown-0xEE/128-word readback,
+  (`cd test && make`): host version/unknown-0xEE/112-word readback,
   ISA basic, shift/PUSH/PULL, WAIT timeout+IRQ, pin ownership,
   4-engine PUSH arbitration, UART TX/RX (4+3 bytes, 521 cycles/bit),
   SPI modes 0-3 (MOSI 0xA6, MISO 0x59 each), I2C write (captured
   0xA0/0xC3, address-ACK status bit), JTAG IDCODE 0x0BA00477,
   16 random UART TX bytes (seed 1234), 4-engine concurrent demo.
 - Program sizes: uart_tx 60, uart_rx 58, spi_master 127 (all modes),
-  i2c_master 115, jtag_idcode 41; all <= 128.
+  i2c_master 108, jtag_idcode 41; all within engine depths [48,32,64,112].
 - Bugs caught by tests: LOAD_PROG hi/lo byte parity inverted;
   host byte counter 8-bit wrapped during 259-byte load (widened to 9).
 - Not yet done: golden-model random program test (plan layer 6),

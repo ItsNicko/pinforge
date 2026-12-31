@@ -19,13 +19,13 @@ either. Flexibility is not a feature list here; it is the architecture.
 
 ## 2. Architecture
 
-Each engine: 128 x 16-bit flop-based program memory, 8-bit PC wrapping
-modulo 128, 32-bit shift register X, 16-bit scratch/counter Y, 3-bit
+Each engine: flop-based program memory (depths [48, 32, 64, 112]
+words), 8-bit PC wrapping modulo depth, 32-bit shift register X, 16-bit scratch/counter Y, 3-bit
 pin-base register, shift-direction flag, 5-bit delay counter. Engines
 tick in true parallel on a shared engine clock (60 MHz target, global
 divider host-settable). Shared resources have specified arbitration: a
-8-entry RX FIFO with engine-tagged entries and round-robin arbitration
-on simultaneous push, an 8-entry TX FIFO, 8 inter-engine IRQ flags, and
+4-entry RX FIFO with engine-tagged entries and round-robin arbitration
+on simultaneous push, a 4-entry TX FIFO, 8 inter-engine IRQ flags, and
 a pin fabric where each of the 8 protocol pins has a host-set owner
 engine and only the owner's writes take effect. Host interface is an SPI
 slave (mode 0, MSB first, max 10 MHz SCK, synchronized into the core
@@ -45,13 +45,13 @@ Design choices and rejected alternatives:
   needs (UART TX + RX + SPI + I2C at once) and what the area budget
   holds with flop program memory. Eight would not fit; two would not
   make the point.
-- **Flop program memory, not SRAM.** 4 x 128 x 16 flops is ~8k
-  cell-equivalents, roughly a quarter of the ~32k budget. An SRAM macro
+- **Flop program memory, not SRAM.** Asymmetric depths
+  [48, 32, 64, 112] x 16 flops (256 words; cut from 4x128 after
+  placement failed, docs/area.md). An SRAM macro
   is denser but carries the documented power-grid failure mode that
   passes simulation and ships dead silicon. On a solo schedule with an
   exam in the middle, flops that cannot be unpowered beat density.
-  `PROG_DEPTH` is a parameter; 256 was a pre-freeze stretch only if
-  utilization allowed. _Final depth/utilization: pending PnR._
+  _Final utilization: pending PnR._
 - **Pin ownership over contention rules.** Last-write-wins and OR-of-
   enables are bug sources. One owner per pin, set at load time,
   non-owner writes ignored: a whole contention class deleted before
@@ -117,7 +117,7 @@ Layers, each with printed measurements, in
 [verification.md](verification.md): assembler golden-encoding unit
 tests; cocotb ISA tests (every opcode, delay cycle-exact, both shift
 directions, blocking/non-blocking FIFO ops); host protocol tests (all
-13 commands, full 128-word readback, unknown command, SCK at 10 MHz and
+13 commands, full 112-word (engine 3) readback, unknown command, SCK at 10 MHz and
 100 kHz); protocol tests against Python models (UART baud sweep and
 ±2% RX offset, SPI modes 0-3, I2C ACK/NACK/stretch with measured bus
 timings, JTAG IDCODE); concurrency and arbitration tests;
@@ -144,7 +144,7 @@ artifact link.
   schedule, and a broken stretch goal scores worse than a finished,
   verified core. Fewer protocols with strong architecture and
   verification was the bet.
-- Program depth 128 per engine. Enough for the demonstrated protocols
+- Program depths [48, 32, 64, 112] per engine. Enough for the demonstrated protocols
   with headroom; a bigger protocol splits across engines or loads in
   phases. SRAM-backed depth is the v2 change.
 - Full-duplex SPI switches pin-base between phases rather than having
