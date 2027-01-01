@@ -21,8 +21,11 @@ submission Jan 17, 2027.
   recorded in [docs/area.md](docs/area.md) with the run URL. No area,
   utilization, slack, or closed-frequency number in this repo is measured
   until that run exists. Estimates are labeled as estimates.
-- Clock target is 60 MHz. That is a target, not a closed result. If timing
-  closes lower, this README will say so with the measured number.
+- Clock is 40 MHz (25 ns). 50 MHz (20 ns) placed, routed, and passed LVS
+  on Dec 31, 2026 but failed setup in the slow corner
+  (nom_slow_1p08V_125C), so 60/50 MHz are not claimed. Protocol cycle
+  counts below were computed at 60 MHz; at 40 MHz rates scale by 2/3
+  unless program delays are retuned.
 
 ## How it works
 
@@ -153,8 +156,8 @@ self-modifying code. See [docs/writeup.md](docs/writeup.md) for why.
 |---|---|
 | Synthesis cell count | 31,979 generic cells, Yosys 0.33, Dec 29 2026 (not IHP-mapped) |
 | PnR utilization (8x4 tiles) | _pending GDS run_ |
-| Worst slack at 60 MHz | _pending GDS run_ |
-| Closed clock frequency | _pending; 60 MHz is the target_ |
+| Worst slack at 40 MHz | _pending GDS rerun; 50 MHz setup failed slow corner_ |
+| Closed clock frequency | _pending; 40 MHz config, 50 MHz failed setup_ |
 | Precheck (DRC/LVS/pinout) | _not yet run_ |
 | GDS Action run | _not yet run; needs push to GitHub_ |
 | Protocol test suites | _see docs/verification.md_ |

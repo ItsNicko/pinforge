@@ -150,3 +150,19 @@ than the 0.33 numbers above, compare within this pair only):
   SPI modes 0-3, I2C write, JTAG, concurrency). Concurrent demo
   RX level hits 4, i.e. the depth-4 FIFO exactly full; host drain
   discipline matters now.
+
+## Dec 31, 2026: timing failure at 50 MHz, fallback to 40 MHz
+
+v3 (density 90, clock 20 ns) completed placement, routing, and LVS
+(circuits match uniquely, no hold violations) but failed the deferred
+setup checker in nom_slow_1p08V_125C, with max slew/cap warnings.
+Likely critical path: pc register -> prog_mem modulo wrap ->
+112:1 async read mux (engine 3) -> engine decode/MOV/JMP logic ->
+x/y/pc registers. Pipelining fetch would change instruction timing
+semantics across branches/stalls, so the honest fallback is taken:
+CLOCK_PERIOD 25 ns (40 MHz), info.yaml clock_hz 40000000,
+PL/GRT resizer setup slack margins 0.3 ns, post-GRT resizer timing
+on, design-repair slew/cap margins 40% (placement and GRT),
+MAX_FANOUT_CONSTRAINT 16. 60 and 50 MHz are not claimed; protocol
+rates computed at 60 MHz scale by 2/3 at 40 MHz unless retuned.
+Closure still unproven until the next Actions run.

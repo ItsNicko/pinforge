@@ -1,13 +1,13 @@
 # Tiny Tapeout project information.
 # Pin map and parameters follow the PinForge plan (section 1.7 / 1.1):
-# IHP CMOS5L, 8x4 tiles, 60 MHz clock target, top tt_um_pinforge.
+# IHP CMOS5L, 8x4 tiles, 40 MHz clock (50 MHz failed slow-corner setup Dec 31), top tt_um_pinforge.
 project:
   title: "PinForge"
   author: "Nickolas Franco"
   discord: ""
   description: "Four programmable pin engines: UART, SPI, I2C and JTAG are programs loaded over host SPI, run concurrently on 8 protocol pins."
   language: "Verilog"
-  clock_hz: 60000000
+  clock_hz: 40000000
   tiles: "8x4"
   top_module: "tt_um_pinforge"
   source_files:
